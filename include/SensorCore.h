@@ -44,16 +44,20 @@ class Impulse {
         float step(float x){float y=b0*x+b1*x1+b2*x2-a1*y1-a2*y2;x2=x1;x1=x;y2=y1;y1=y;return y;}};
 public:
     static constexpr size_t EnvelopeSamples=5,AmbientSize=1152,RecentExcluded=112,MinHistory=100;
+    // Ambient = this percentile of the envelope, not the median (2026-12-02, user decision): wind
+    // shakes the rod almost all the time and stays in a low percentile, while a series of bites
+    // (sharp, short) would otherwise become "ambient" and mask the weaker bites that follow.
+    static constexpr size_t AmbientPercentile=20;
     static constexpr uint32_t UpdateMs=500;
 private:
     Axis x_,y_,z_;std::array<float,EnvelopeSamples> recent_{};size_t recentHead_=0;bool primed_=false;
     std::array<float,AmbientSize> history_{},scratch_{};size_t head_=0,count_=0;float ambient_=0;uint32_t updatedAt_=0;bool updated_=false;
     void refresh(){
-        // Median of the entries older than ~1 s, so a bite in progress cannot raise its own threshold.
+        // Low percentile of the entries older than ~1 s, so a bite in progress cannot raise its own threshold.
         size_t usable=count_>RecentExcluded+MinHistory?count_-RecentExcluded:count_;
         if(usable<20){ambient_=0;return;}
         for(size_t i=0;i<usable;++i)scratch_[i]=history_[(head_+AmbientSize-count_+i)%AmbientSize];
-        auto mid=scratch_.begin()+usable/2;std::nth_element(scratch_.begin(),mid,scratch_.begin()+usable);ambient_=*mid;
+        auto mid=scratch_.begin()+usable*AmbientPercentile/100;std::nth_element(scratch_.begin(),mid,scratch_.begin()+usable);ambient_=*mid;
     }
 public:
     void reset(){primed_=false;count_=head_=0;ambient_=0;updated_=false;recent_.fill(0);}
@@ -78,7 +82,7 @@ struct Config {
 inline bool validConfig(const Config& c){
     return std::isfinite(c.thresholdG)&&c.thresholdG>=.002f&&c.thresholdG<=1.f&&
         std::isfinite(c.legacyThresholdG)&&c.legacyThresholdG>=.02f&&c.legacyThresholdG<=1.f&&
-        std::isfinite(c.noiseMultiplier)&&c.noiseMultiplier>=1&&c.noiseMultiplier<=10&&
+        std::isfinite(c.noiseMultiplier)&&c.noiseMultiplier>=1&&c.noiseMultiplier<=20&&
         std::isfinite(c.upDeg)&&c.upDeg>=0&&c.upDeg<=90&&std::isfinite(c.tiltDeg)&&c.tiltDeg>=0&&c.tiltDeg<=90&&
         c.attackMs>=10&&c.attackMs<=1000&&c.releaseMs>=10&&c.releaseMs<=1000&&
         c.continuousMs>=50&&c.continuousMs<=2000&&c.repeatMs>=100&&c.repeatMs<=2000&&

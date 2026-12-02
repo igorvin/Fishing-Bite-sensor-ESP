@@ -206,11 +206,11 @@ Everything fits on one page; the rarely used fields are in the **Settings** menu
 
 | Sensitivity | Sharpness floor | Threshold in wind |
 |---|---|---|
-| Low | 0.030 g | wind level × 10 |
-| Below medium | 0.022 g | × 8 |
-| Medium | 0.016 g | × 7 |
-| **High** (default) | 0.012 g | × 6 |
-| Very high | 0.009 g | × 5 |
+| Low | 0.030 g | wind level × 17 |
+| Below medium | 0.022 g | × 13 |
+| Medium | 0.016 g | × 12 |
+| **High** (default) | 0.012 g | × 10 |
+| Very high | 0.009 g | × 8 |
 
 ### Settings menu
 
@@ -324,9 +324,9 @@ After power-on the hub shows for about 20 seconds how many sensors it has seen, 
 
 ### Wind and a swaying rod
 
-Wind recordings (`docs/field-analysis-2026-11-24.md`) showed the wind shaking the rod about 5 times a second by ±0.2–0.3 g, while a bite is a short sharp jolt ringing at 15–30 Hz. So the sensor looks at **sharpness**: a filter removes everything slower than ~12 Hz, and the floor and multiplier come from the sensitivity step. The background level is the median sharpness over the last ~10 seconds (excluding the latest second), refreshed every half second in every state.
+Wind recordings (`docs/field-analysis-2026-11-24.md`) showed the wind shaking the rod about 5 times a second by ±0.2–0.3 g, while a bite is a short sharp jolt ringing at 15–30 Hz. So the sensor looks at **sharpness**: a filter removes everything slower than ~12 Hz, and the floor and multiplier come from the sensitivity step. The background level is the 20th percentile of the sharpness over the last ~10 seconds (excluding the latest second), refreshed every half second in every state. Wind shakes the rod almost all the time and shows up in it; a series of frequent bites does not, so after several bites in a row the next, weaker ones still alarm.
 
-On the same recordings, through the firmware core, at "High": in strong wind the sensor arms and stays armed with no false alarm, catches 33 of 35 light simulated bites in calm and 19 of 24 taps in wind. Before: 35 false alarms a minute and 12 of 35.
+On the same recordings, through the firmware core, at "High": in strong wind the sensor arms and stays armed with no false alarm, catches 35 of 35 light simulated bites in calm and 19 of 24 taps in wind. Before: 35 false alarms a minute and 12 of 35. On a recording of frequent taps on the rod on a table (2026-11-24), "Very high" catches 33 of 34 taps (22 with the median background).
 
 Arming does not need complete stillness. A 1.5 s window is checked for **steadiness**:
 
