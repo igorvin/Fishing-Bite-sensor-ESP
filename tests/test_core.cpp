@@ -36,7 +36,7 @@ struct FakeFileDb {
 struct SessionIo : FakeIo {int begins=0;bool begin(){++begins;return true;}ReadStatus sample(Vec3& a){return readAccel(*this,a);}};
 // Replays a field capture through the production core with a web preset; skips the start
 // (the 2026-11-24 captures begin with a reboot) and arms 3 s later, like tools/replay.cpp.
-struct FieldResult {size_t rows=0,armedRows=0,alarms=0;};
+struct FieldResult {size_t rows=0,armedRows=0,alarms=0;float maxThresholdG=0;};
 FieldResult replayField(const char* name,uint8_t preset,uint32_t skipMs=4000){
     std::string path=std::string(__FILE__);path=path.substr(0,path.find_last_of('/'))+"/fixtures/field/"+name;
     std::ifstream in(path);require(bool(in),"field fixture present");
@@ -50,7 +50,8 @@ FieldResult replayField(const char* name,uint8_t preset,uint32_t skipMs=4000){
         ++r.rows;if(elapsed(now,origin)<skipMs)continue;
         if(!started){c.update(a,now);c.beginCalibration(now);first=now;started=true;}
         if(!armed&&c.calibrated()&&elapsed(now,first)>=3000){c.setArmed(true,now);armed=true;}
-        auto e=c.update(a,now);r.alarms+=e!=0;r.armedRows+=c.state()==State::Armed;
+        auto e=c.update(a,now);r.alarms+=e!=0;
+        if(c.state()==State::Armed){++r.armedRows;r.maxThresholdG=std::max(r.maxThresholdG,c.telemetry().effectiveG);}
     }
     return r;
 }
@@ -66,7 +67,7 @@ std::vector<std::pair<const char*,std::function<void()>>> tests={
 {"stationary-calibration",[]{SensorCore c;calibrate(c);require(c.calibration()==Calibration::Success&&c.telemetry().noiseG<.0001f,"quiet outcome and noise");}},
 {"moving-calibration",[]{SensorCore c;c.update({0,0,1},100);c.beginCalibration(100);c.update({.08f,0,1},110);require(c.state()==State::Calibrating,"a small sway sample is not handling");c.update({.9f,0,.436f},120);require(c.calibration()==Calibration::Moving&&!c.calibrated()&&c.state()==State::Disarmed&&c.telemetry().calReject==CalReject::Deviation,"a handling jolt rejects calibration");}},
 {"noisy-calibration",[]{SensorCore c;uint32_t t=calibrate(c);c.beginCalibration(t);for(int i=0;i<205;++i){t+=10;c.update({i%2?.01f:-.01f,0,1},t);}require(c.calibrated()&&c.telemetry().noiseG>.009f,"steady vibration is accepted and measured");
-  c.setArmed(true,t);for(int i=0;i<300;++i){t+=10;c.update({i%2?.01f:-.01f,0,1},t);}require(c.state()==State::Armed&&c.telemetry().effectiveG>.035f,"sharp vibration raises the running threshold");
+  c.setArmed(true,t);for(int i=0;i<1000;++i){t+=10;c.update({i%2?.01f:-.01f,0,1},t);}require(c.state()==State::Armed&&c.telemetry().effectiveG>.035f,"sustained sharp vibration raises the running threshold");
   c.setArmed(false,t);c.setArmed(true,t);for(int i=0;i<1300;++i){t+=10;c.update({0,0,1},t);}require(c.state()==State::Armed&&c.telemetry().effectiveG<.021f,"about 10 s after the vibration stops the threshold is back at the floor");}},
 {"manual-disarm",[]{SensorCore c;auto t=arm(c);c.setArmed(false,t);for(int i=0;i<1000;++i){t+=10;c.update({0,.5f,.866f},t);}require(c.state()==State::Disarmed&&!c.desiredArmed(),"manual disarm cannot auto resume");}},
 {"suppression-new-position",[]{SensorCore c;auto t=arm(c);for(int i=0;i<100;++i){t+=10;c.update({0,.8660254f,.5f},t);}require(c.state()==State::MotionSuppressed,"rod movement suppresses");for(int i=0;i<400;++i){t+=10;auto e=c.update({0,.8660254f,.5f},t);require(e==0,"no alarm while resuming at stable new position");}require(c.state()==State::Armed&&c.desiredArmed(),"resume without returning to old angle");}},
@@ -215,6 +216,12 @@ std::vector<std::pair<const char*,std::function<void()>>> tests={
   // while the simulated light bites in calm still alarm.
   for(uint8_t p=0;p<sensitivityCount;++p){auto w=replayField("wind.csv",p);require(w.armedRows>9000&&w.alarms==0,"wind: armed for most of 2 min with no alarm at every preset");}
   auto calm=replayField("calm_bites.csv",defaultSensitivity);require(calm.armedRows>4500&&calm.alarms>=30,"calm: the simulated light bites alarm at High");}},
+{"field-2026-11-24-frequent-taps",[]{
+  // Sensor log 2026-11-24 (rod on the table, ~30 s of frequent taps of varying strength): with the
+  // median ambient the threshold reached ~0.05 g and 22 of 34 taps >= 0.012 g alarmed (24 events,
+  // the firmware itself sent 26). The 20th percentile keeps the threshold lower during the series.
+  auto vh=replayField("taps_frequent.csv",4,0);require(vh.armedRows>2500&&vh.alarms>=40&&vh.maxThresholdG<.035f,"Very high: a series of taps does not mask the weaker ones");
+  auto hi=replayField("taps_frequent.csv",defaultSensitivity,0);require(hi.alarms>=35&&hi.maxThresholdG<.045f,"High: the same at the default preset");}},
 {"timestamp-rollover",[]{SensorCore c;uint32_t t=UINT32_MAX-1000;c.update({0,0,1},t);c.beginCalibration(t);for(int i=0;i<201;++i){t+=10;c.update({0,0,1},t);}require(c.calibrated(),"calibration spans rollover");}}
 };
 int failures=0;for(auto& test:tests){try{test.second();std::printf("PASS: %s\n",test.first);}catch(const std::exception& e){++failures;std::fprintf(stderr,"FAIL: %s: %s\n",test.first,e.what());}}
