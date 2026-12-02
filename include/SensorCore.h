@@ -14,6 +14,19 @@ inline bool valid(Vec3 a){return std::isfinite(a.x)&&std::isfinite(a.y)&&std::is
 inline float angleDifference(float a,float b){return std::fabs(std::remainder(a-b,360.f));}
 inline float pitch(Vec3 a){return std::atan2(-a.x,std::sqrt(a.y*a.y+a.z*a.z))*57.2957795f;}
 inline float roll(Vec3 a){return std::atan2(a.y,a.z)*57.2957795f;}
+// Tilt of the gravity direction from the armed position, split into an up/down (pitch) part and the
+// rest (roll). Unlike differencing atan2 roll angles this stays defined when the board's X axis is
+// near vertical: there roll = atan2(y,z) of two near-zero components jumped by 40 deg in wind sway
+// (field capture wind_2, 2026-12-02) and falsely SUPPRESSED the sensor. Same values as before for
+// a pure pitch or a pure roll of a flat-mounted board.
+inline void tiltChange(Vec3 now,Vec3 base,float& pitchDeg,float& rollDeg){
+    float mn=magnitude(now),mb=magnitude(base);pitchDeg=rollDeg=0;
+    if(!(mn>1e-6f)||!(mb>1e-6f))return;
+    auto clamp1=[](float v){return v<-1.f?-1.f:v>1.f?1.f:v;};
+    float total=std::acos(clamp1((now.x*base.x+now.y*base.y+now.z*base.z)/(mn*mb)))*57.2957795f;
+    pitchDeg=std::fabs(std::asin(clamp1(now.x/mn))-std::asin(clamp1(base.x/mb)))*57.2957795f;
+    rollDeg=std::sqrt(std::max(0.f,total*total-pitchDeg*pitchDeg));
+}
 struct Signal {float dynamic=0,legacy=0,impulse=0;};
 class Features {
     Vec3 gravity_{}; float base_=1; uint32_t last_=0; bool started_=false;
@@ -265,12 +278,12 @@ public:
             return 0;
         }
         if(cfg_.suppression){
-            bool moved=(cfg_.upDeg>0&&angleDifference(pitch(orientation_),pitch(base_))>=cfg_.upDeg)||
-                (cfg_.tiltDeg>0&&angleDifference(roll(orientation_),roll(base_))>=cfg_.tiltDeg);
+            float pitchDeg,rollDeg;tiltChange(orientation_,base_,pitchDeg,rollDeg);
+            bool moved=(cfg_.upDeg>0&&pitchDeg>=cfg_.upDeg)||(cfg_.tiltDeg>0&&rollDeg>=cfg_.tiltDeg);
             if(moved&&okMagnitude>.75f&&okMagnitude<1.25f){
                 if(!over_){over_=true;overAt_=now;}
                 if(elapsed(now,overAt_)>=cfg_.suppressHoldMs){
-                    t_.suppressPitchDeg=angleDifference(pitch(orientation_),pitch(base_));t_.suppressRollDeg=angleDifference(roll(orientation_),roll(base_));
+                    t_.suppressPitchDeg=pitchDeg;t_.suppressRollDeg=rollDeg;
                     transition(State::MotionSuppressed,now);lastSuppressionTick_=now;return 0;
                 }
             }else over_=false;
