@@ -3,7 +3,7 @@
 set -e
 cd "$(dirname "$0")"
 mkdir -p stl img
-for p in shell cover clip pusher flap plug_top gasket; do
+for p in shell cover clip pusher plug_top gasket; do
   openscad -D "part=\"$p\"" -o "stl/$p.stl" hub_enclosure.scad 2>&1 | grep -E "ERROR" || true
   echo "stl/$p.stl"
 done

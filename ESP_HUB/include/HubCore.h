@@ -138,22 +138,40 @@ class Motor {
 };
 // One active-LOW hub button. Short press (released before HoldMs): ShortPress.
 // Held for HoldMs: LongPress fires once while still held; its release is ignored.
-enum class ButtonEvent {None,ShortPress,LongPress};
+// Held on to SleepMs: SleepCue fires, and Sleep follows only after release, because a
+// still-pressed wake pin would end deep sleep at once.
+enum class ButtonEvent {None,ShortPress,LongPress,SleepCue,Sleep};
 class Button {
- bool raw_=false,stable_=false,longSent_=false;uint32_t changed_=0,pressedAt_=0;
+ bool raw_=false,stable_=false,longSent_=false,locked_=false,sleepSent_=false;uint32_t changed_=0,pressedAt_=0;
  public:
- static constexpr uint32_t DebounceMs=50,HoldMs=1500;
+ static constexpr uint32_t DebounceMs=50,HoldMs=1500,SleepMs=4000;
  // A button already held at power-up is ignored until released.
- void begin(bool pressed,uint32_t now){raw_=stable_=pressed;longSent_=pressed;changed_=pressedAt_=now;}
+ void begin(bool pressed,uint32_t now){raw_=stable_=locked_=longSent_=pressed;sleepSent_=false;changed_=pressedAt_=now;}
  ButtonEvent update(bool pressed,uint32_t now){
   if(pressed!=raw_){raw_=pressed;changed_=now;}
   if(raw_!=stable_&&elapsed(now,changed_)>=DebounceMs){
    stable_=raw_;
-   if(stable_){pressedAt_=now;longSent_=false;return ButtonEvent::None;}
-   bool wasLong=longSent_;longSent_=false;return wasLong?ButtonEvent::None:ButtonEvent::ShortPress;
+   if(stable_){pressedAt_=now;longSent_=locked_=sleepSent_=false;return ButtonEvent::None;}
+   bool wasLong=longSent_,wasSleep=sleepSent_;longSent_=locked_=sleepSent_=false;
+   if(wasSleep)return ButtonEvent::Sleep;
+   return wasLong?ButtonEvent::None:ButtonEvent::ShortPress;
   }
   if(stable_&&!longSent_&&elapsed(now,pressedAt_)>=HoldMs){longSent_=true;return ButtonEvent::LongPress;}
+  if(stable_&&!locked_&&!sleepSent_&&elapsed(now,pressedAt_)>=SleepMs){sleepSent_=true;return ButtonEvent::SleepCue;}
   return ButtonEvent::None;
+ }
+};
+// After a button wake the press must last HoldMs, so a touch in a bag goes back to sleep.
+enum class WakeResult {Waiting,Confirmed,Rejected};
+class WakeConfirm {
+ bool released_=false;uint32_t start_=0,releasedAt_=0;
+ public:
+ static constexpr uint32_t HoldMs=1000,ReleaseMs=50;
+ void begin(uint32_t now){start_=releasedAt_=now;released_=false;}
+ WakeResult update(bool pressed,uint32_t now){
+  if(pressed){released_=false;return elapsed(now,start_)>=HoldMs?WakeResult::Confirmed:WakeResult::Waiting;}
+  if(!released_){released_=true;releasedAt_=now;}
+  return elapsed(now,releasedAt_)>=ReleaseMs?WakeResult::Rejected:WakeResult::Waiting;
  }
 };
 inline int batteryPercent(float v){if(!std::isfinite(v)||v<2.5f||v>4.5f)return -1;

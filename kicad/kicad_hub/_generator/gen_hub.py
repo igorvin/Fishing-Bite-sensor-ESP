@@ -1,4 +1,7 @@
-"""Generate the hub schematic (hub.kicad_sch) for the ESP-NOW bite hub, rev A.
+"""Generate the hub schematic (hub.kicad_sch) for the ESP-NOW bite hub, rev B.
+
+Rev B: the XIAO ESP32-C3 charges the LiPo itself through its BAT pads (no BQ24074,
+no second USB-C, no power switch; "off" is deep sleep on the button).
 
 Written in KiCad 7 file format so that both KiCad 7 (Linux CI/cloud) and
 KiCad 8/9 (macOS) open it. Usage: python3 gen_hub.py <project dir>
@@ -106,9 +109,12 @@ xp.append(pin('power_in', 20.32, 7.62, 180, '5V', '14'))
 xp.append(pin('power_in', 20.32, 5.08, 180, '3V3', '12'))
 for i, (n, nm) in enumerate([('11', 'D10/GPIO10'), ('10', 'D9/GPIO9'), ('9', 'D8/GPIO8'), ('8', 'D7/RX/GPIO20')]):
     xp.append(pin('bidirectional', 20.32, -2.54 - 2.54 * i, 180, nm, n))
-xp.append(pin('power_in', 0, -17.78, 90, 'GND', '13'))
+xp.append(pin('power_in', -5.08, -22.86, 90, 'GND', '13'))
+# underside battery pads, numbered as in the official KiCad MCU_Seeed_ESP32C3 symbol/footprint
+xp.append(pin('passive', 0, 15.24, 270, 'BAT+', '16'))
+xp.append(pin('passive', 5.08, -22.86, 90, 'BAT-', '17'))
 CUSTOM['XIAO_ESP32C3'] = custom_symbol(
-    'XIAO_ESP32C3', 'U', 'XIAO_ESP32C3', (-15.24, 10.16, 15.24, -12.7), xp,
+    'XIAO_ESP32C3', 'U', 'XIAO_ESP32C3', (-15.24, 10.16, 15.24, -17.78), xp,
     'Seeed Studio XIAO ESP32-C3 module', 'https://wiki.seeedstudio.com/XIAO_ESP32C3_Getting_Started/')
 
 
@@ -269,166 +275,94 @@ C8 = 'Capacitor_SMD:C_0805_2012Metric'
 LEDFP = 'LED_SMD:LED_0603_1608Metric'
 SOT = 'Package_TO_SOT_SMD:SOT-23'
 
-# ============================================================ 1. USB-C charging input
-frame(4, 4, 60, 40, '1. Вход зарядки USB-C (только питание)')
-J1 = Part('Connector:USB_C_Receptacle_PowerOnly_6P', 'J1', 'USB-C 6P', 14, 20,
-          fp='Connector_USB:USB_C_Receptacle_GCT_USB4125-xx-x-0190_6P_TopMnt_Horizontal',
-          mpn='GCT USB4125-GF-A-0190', desc='Charging-only USB-C receptacle, bottom edge under a rubber plug')
-lbl(J1.p('A9'), 'VBUS_IN')
-lbl(J1.p('A5'), 'CC1')
-lbl(J1.p('B5'), 'CC2')
-gnd(J1.p('A12'))
-gnd(J1.p('S1'))
-two('Device:R', 'R1', '5.1k', 32, 24, 'CC1', 'GND', R)
-two('Device:R', 'R2', '5.1k', 37, 24, 'CC2', 'GND', R)
-two('Device:Polyfuse', 'F1', 'PTC 1.1A', 44, 14, 'VBUS_IN', 'VBUS_5V', 'Fuse:Fuse_1206_3216Metric',
-    mpn='Bourns MF-NSMF110-2')
-VD1 = Part('Diode:SMF5V0A', 'VD1', 'SMF5V0A', 52, 24, fp='Diode_SMD:D_SMF', fields='right')
-lbl(VD1.p('1'), 'VBUS_5V')
-gnd(VD1.p('2'))
-flag('VBUS_5V', 50, 32)
-text(5, 34, 'CC1/CC2 через 5,1 кОм на GND: любой USB-C блок отдаёт 5 В.\n'
-            'Данные не подключены: прошивка только через USB-C самой XIAO.\n'
-            'VD1 и F1 защищают от переполюсовки и перенапряжения.')
-
-# ============================================================ 2. charger
-frame(62, 4, 132, 54, '2. Зарядка BQ24074: 600 мА, power-path')
-U1 = Part('Battery_Management:BQ24074RGT', 'U1', 'BQ24074RGT', 96, 26,
-          fp='Package_DFN_QFN:VQFN-16-1EP_3x3mm_P0.5mm_EP1.6x1.6mm', mpn='TI BQ24074RGTR')
-lbl(U1.p('13'), 'VBUS_5V')
-lbl(U1.p('10'), 'SYS')
-lbl(U1.p('11'), 'SYS')
-lbl(U1.p('2'), 'VBAT')
-lbl(U1.p('3'), 'VBAT')
-lbl(U1.p('1'), 'TS')
-gnd(U1.p('4'))
-gnd(U1.p('6'))
-lbl(U1.p('5'), 'SYS')
-lbl(U1.p('12'), 'ILIM')
-lbl(U1.p('16'), 'ISET')
-nc(U1.p('14'))
-lbl(U1.p('15'), 'SYSOFF')
-lbl(U1.p('7'), 'PGOOD_N')
-lbl(U1.p('9'), 'CHG_N')
-gnd(U1.p('8'))
-gnd(U1.p('17'), stub=2.0)
-two('Device:R', 'R3', '1.5k', 66, 42, 'ISET', 'GND', R)
-two('Device:R', 'R4', '1.5k', 71, 42, 'ILIM', 'GND', R)
-two('Device:R', 'R5', '10k', 76, 42, 'TS', 'GND', R)
-two('Device:R', 'R6', '0', 81, 42, 'SYSOFF', 'GND', R)
-two('Device:C', 'C1', '1uF', 112, 14, 'VBUS_5V', 'GND', C8)
-two('Device:C', 'C2', '4.7uF', 118, 14, 'SYS', 'GND', C8)
-two('Device:C', 'C3', '4.7uF', 124, 14, 'VBAT', 'GND', C8)
-D1 = Part('Device:LED', 'D1', 'red CHG', 112, 32, fp=LEDFP, fields='right')
-lbl(D1.p('1'), 'CHG_N')
-lbl(D1.p('2'), 'D1_A')
-two('Device:R', 'R8', '1k', 112, 40, 'VBUS_5V', 'D1_A', R)
-D2 = Part('Device:LED', 'D2', 'green PG', 124, 32, fp=LEDFP, fields='right')
-lbl(D2.p('1'), 'PGOOD_N')
-lbl(D2.p('2'), 'D2_A')
-two('Device:R', 'R9', '1k', 124, 40, 'VBUS_5V', 'D2_A', R)
-text(63, 47, 'R3 ISET: Iзар = 890 / 1,5 кОм ≈ 0,59 А (0,6C для LiPo 703048 ~1000 мА·ч; пересчитать по паспорту аккумулятора).\n'
-             'R4 ILIM: Iвх = 1550 / 1,5 кОм ≈ 1,0 А.  EN2 = 1, EN1 = 0 → вход по ILIM.  CE = 0 → зарядка разрешена.\n'
-             'R5: вместо NTC (25 °C). R6: SYSOFF на GND (вкл.). CE и EN1 на GND. TMR свободен = таймер по умолчанию.\n'
-             'Коэффициенты и выводы 14/15 сверить с даташитом BQ24074 перед заказом.')
-
-# ============================================================ 3. battery
-frame(4, 42, 60, 78, '3. LiPo 1S 703048 (~1000 мА·ч), выключатель, делитель')
-J2 = Part('Connector_Generic:Conn_01x02', 'J2', 'LiPo JST-PH', 10, 52,
+# ============================================================ 1. battery
+frame(4, 4, 60, 40, '1. LiPo 1S, защита полярности, делитель')
+J2 = Part('Connector_Generic:Conn_01x02', 'J2', 'LiPo JST-PH', 10, 16,
           fp='Connector_JST:JST_PH_S2B-PH-SM4-TB_1x02-1MP_P2.00mm_Horizontal', fields='right',
           desc='LiPo 1S with its own protection board (PCM); 1 = +, 2 = -', mpn='JST S2B-PH-SM4-TB')
 lbl(J2.p('1'), 'BT_P')
 gnd(J2.p('2'))
-Q1 = Part('Transistor_FET:AO3401A', 'Q1', 'AO3401A', 26, 52, fp=SOT, fields='right')
+Q1 = Part('Transistor_FET:AO3401A', 'Q1', 'AO3401A', 26, 16, fp=SOT, fields='right')
 lbl(Q1.p('3'), 'BT_P')
 lbl(Q1.p('2'), 'VBAT')
 gnd(Q1.p('1'))
-two('Device:R', 'R10', '100k', 40, 50, 'VBAT', 'VBAT_SENSE', R)
-two('Device:R', 'R11', '100k', 46, 50, 'VBAT_SENSE', 'GND', R)
-two('Device:C', 'C4', '100nF', 52, 50, 'VBAT_SENSE', 'GND', C)
-SW1 = Part('Switch:SW_SPDT', 'SW1', 'PCM12 ON/OFF', 16, 68, fp='Button_Switch_SMD:SW_SPDT_PCM12', fields='right',
-           mpn='C&K PCM12SMTR')
-lbl(SW1.p('2'), 'SYS')
-lbl(SW1.p('1'), 'SYS_SW')
-nc(SW1.p('3'))
-D3 = Part('Device:D_Schottky', 'D3', 'B5819W', 32, 68, fp='Diode_SMD:D_SOD-123', fields='right')
-lbl(D3.p('2'), 'SYS_SW')
-lbl(D3.p('1'), '5V_XIAO')
-flag('5V_XIAO', 40, 64)
-flag('GND', 46, 64)
-text(5, 73, 'Q1 — защита от неверной полярности разъёма. Аккумулятор — со своей платой защиты.\n'
-            'Делитель до выключателя (~21 мкА в выкл.). D3 не даёт USB XIAO питать BQ24074.')
+two('Device:R', 'R10', '100k', 40, 14, 'VBAT', 'VBAT_SENSE', R)
+two('Device:R', 'R11', '100k', 46, 14, 'VBAT_SENSE', 'GND', R)
+two('Device:C', 'C4', '100nF', 52, 14, 'VBAT_SENSE', 'GND', C)
+flag('VBAT', 40, 24)
+flag('GND', 46, 24)
+text(5, 29, 'Аккумулятор — со своей платой защиты (PCM), ток заряда не меньше 0,4 А.\n'
+            'Q1 — защита от неверной полярности разъёма.\n'
+            'Заряжает сама XIAO: 380 мА по вики Seeed. Перед заказом измерить на своей плате.\n'
+            'Выключателя нет: «выключено» = глубокий сон по кнопке. Делитель берёт ~21 мкА всегда.')
 
-# ============================================================ 4. MCU
-frame(62, 56, 132, 92, '4. XIAO ESP32-C3')
-U2 = Part('hub:XIAO_ESP32C3', 'U2', 'XIAO ESP32-C3', 96, 72, fp='hub:XIAO_THT',
-          fields=((-15.24, 12.7), (-15.24, -15.24)), mpn='Seeed 113991054')
-for num, net in (('1', 'VBAT_SENSE'), ('2', 'LED'), ('3', 'MOTOR'), ('4', 'BTN'), ('5', 'SDA'), ('6', 'SCL'),
-                 ('14', '5V_XIAO'), ('12', '3V3')):
+# ============================================================ 2. MCU
+frame(62, 4, 132, 46, '2. XIAO ESP32-C3: USB-C, зарядка, 3,3 В')
+U2 = Part('hub:XIAO_ESP32C3', 'U2', 'XIAO ESP32-C3', 94, 23, fp='hub:XIAO_C3_BAT',
+          fields=((-15.24, 12.7), (-15.24, -20.32)), mpn='Seeed 113991054')
+for num, net in (('1', 'VBAT_SENSE'), ('3', 'MOTOR'), ('4', 'BTN'), ('5', 'SDA'), ('6', 'SCL'),
+                 ('12', '3V3'), ('16', 'VBAT')):
     lbl(U2.p(num), net)
-for num in ('7', '8', '9', '10', '11'):
+for num in ('2', '7', '8', '9', '10', '11', '14'):
     nc(U2.p(num))
 gnd(U2.p('13'))
-two('Device:C', 'C5', '22uF', 122, 66, '3V3', 'GND', C8)
-two('Device:C', 'C6', '100nF', 128, 66, '3V3', 'GND', C)
-flag('3V3', 122, 76)
-text(63, 86, 'Выводы как в прошивке ESP_HUB: LED D1, мотор D2, кнопка D3, OLED D4/D5, батарея A0.\n'
-             'USB-C XIAO — прошивка (верхний торец, под заглушкой). D6–D10 свободны.')
+gnd(U2.p('17'))
+two('Device:C', 'C5', '22uF', 122, 16, '3V3', 'GND', C8)
+flag('3V3', 122, 26)
+text(63, 38, 'Выводы как в прошивке ESP_HUB: мотор D2, кнопка D3, OLED D4/D5, батарея A0.\n'
+             'D1 (бывший светодиод) не подключён: светодиод только повторял включение экрана.\n'
+             'BAT+ и BAT- — площадки снизу модуля; паяются сквозь металлизированные пазы с обратной стороны платы.\n'
+             'Антенна внешняя, разъём U.FL на модуле.')
 
-# ============================================================ 5. motor
-frame(4, 80, 60, 116, '5. Вибромотор (ERM 10 мм, 3 В)')
-J3 = Part('Connector_Generic:Conn_01x02', 'J3', 'MOTOR', 10, 90, fp='hub:WIRE_2P', fields='right',
+# ============================================================ 3. motor
+frame(4, 42, 60, 78, '3. Вибромотор (ERM 10 мм, 3 В)')
+J3 = Part('Connector_Generic:Conn_01x02', 'J3', 'MOTOR', 10, 52, fp='hub:WIRE_2P', fields='right',
           desc='Wire pads to the coin vibration motor glued to the back cover')
 lbl(J3.p('1'), '3V3')
 lbl(J3.p('2'), 'MOT_N')
-D4 = Part('Device:D_Schottky', 'D4', 'B5819W', 22, 90, fp='Diode_SMD:D_SOD-123', fields='right')
+D4 = Part('Device:D_Schottky', 'D4', 'B5819W', 22, 52, fp='Diode_SMD:D_SOD-123', fields='right')
 lbl(D4.p('1'), '3V3')
 lbl(D4.p('2'), 'MOT_N')
-Q2 = Part('Transistor_FET:AO3400A', 'Q2', 'AO3400A', 44, 92, fp=SOT, fields='right')
+Q2 = Part('Transistor_FET:AO3400A', 'Q2', 'AO3400A', 44, 54, fp=SOT, fields='right')
 lbl(Q2.p('3'), 'MOT_N')
 lbl(Q2.p('1'), 'Q2_G')
 gnd(Q2.p('2'))
-two('Device:R', 'R12', '100', 30, 102, 'MOTOR', 'Q2_G', R)
-two('Device:R', 'R13', '100k', 36, 102, 'Q2_G', 'GND', R)
-two('Device:C', 'C7', '10uF', 44, 104, '3V3', 'GND', C8)
-two('Device:C', 'C8', '100nF', 50, 104, '3V3', 'GND', C)
-text(5, 111, 'D2 = HIGH → вибрация. R13 держит мотор выключенным при загрузке.')
+two('Device:R', 'R12', '100', 30, 64, 'MOTOR', 'Q2_G', R)
+two('Device:R', 'R13', '100k', 36, 64, 'Q2_G', 'GND', R)
+two('Device:C', 'C7', '22uF', 44, 66, '3V3', 'GND', C8)
+text(5, 73, 'D2 = HIGH → вибрация. R13 держит мотор выключенным при загрузке и во сне.')
 
-# ============================================================ 6. UI: button, LED, OLED
-frame(62, 94, 132, 116, '6. Кнопка, светодиод, OLED SH1106 1,3″')
-SW2 = Part('Switch:SW_Push', 'SW2', 'TL3342', 68, 100, fp='Button_Switch_SMD:SW_SPST_TL3342', fields='right',
+# ============================================================ 4. UI: button, OLED
+frame(62, 48, 132, 78, '4. Кнопка и OLED SH1106 1,3″')
+SW2 = Part('Switch:SW_Push', 'SW2', 'TL3342', 68, 56, fp='Button_Switch_SMD:SW_SPST_TL3342', fields='right',
            mpn='E-Switch TL3342F160QG')
 lbl(SW2.p('1'), 'BTN')
 gnd(SW2.p('2'))
-two('Device:C', 'C9', '100nF', 74, 104, 'BTN', 'GND', C)
-two('Device:R', 'R14', '1k', 82, 102, 'LED', 'D5_A', R)
-D5 = Part('Device:LED', 'D5', 'blue', 88, 106, fp=LEDFP, fields='right')
-lbl(D5.p('2'), 'D5_A')
-gnd(D5.p('1'))
-J4 = Part('Connector_Generic:Conn_01x04', 'J4', 'OLED', 110, 103, fp='Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical',
-          fields='right', desc='SH1106 1.3in I2C module: 1 GND, 2 VCC, 3 SCL, 4 SDA (check your module!)')
-gnd(J4.p('1'))
-lbl(J4.p('2'), '3V3')
+J4 = Part('Connector_Generic:Conn_01x04', 'J4', 'OLED', 110, 58, fp='Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical',
+          fields='right', desc='SH1106 1.3in I2C module; pins 1/2 are GND/VCC or VCC/GND, set by JP1/JP2')
+lbl(J4.p('1'), 'OLED_1')
+lbl(J4.p('2'), 'OLED_2')
 lbl(J4.p('3'), 'SCL')
 lbl(J4.p('4'), 'SDA')
-two('Device:R', 'R15', '4.7k', 122, 102, '3V3', 'SCL', R)
-two('Device:R', 'R16', '4.7k', 127, 102, '3V3', 'SDA', R)
-text(63, 112, 'Кнопка к GND, подтяжка в ESP32. Порядок выводов OLED сверить с модулем (бывает VCC/GND наоборот).')
+two('Device:R', 'R15', '4.7k', 122, 57, '3V3', 'SCL', R)
+two('Device:R', 'R16', '4.7k', 127, 57, '3V3', 'SDA', R)
+JPFP = 'Jumper:SolderJumper-3_P1.3mm_Open_RoundedPad1.0x1.5mm'
+for ref, x, one, mid, three in (('JP1', 80, 'GND', 'OLED_1', '3V3'), ('JP2', 94, '3V3', 'OLED_2', 'GND')):
+    jp = Part('Jumper:SolderJumper_3_Open', ref, 'solder', x, 64, fp=JPFP, desc='Solder blob: OLED pin order')
+    for num, net in (('1', one), ('2', mid), ('3', three)):
+        gnd(jp.p(num)) if net == 'GND' else lbl(jp.p(num), net)
+text(63, 71, 'Кнопка к GND, подтяжка в ESP32; она же будит из глубокого сна (D3 = GPIO5).\n'
+             'JP1 и JP2 — капля припоя по порядку выводов своего модуля OLED:\n'
+             'GND-VCC-SCL-SDA: обе 1-2.   VCC-GND-SCL-SDA: обе 2-3.   Не смешивать!')
 
-text(136, 6, 'ХАБ ПОКЛЁВКИ — схема rev A (2026-11-25)\n\n'
-             'Корпус «бипер» с клипсой на ремень / подставкой, 72 × 44 × 19 мм (с клипсой 24).\n'
-             'Плата 68 × 40 мм, OLED на гребёнке над платой, LiPo 703048 (7 мм) за платой.\n\n'
-             'ПРИМЕЧАНИЯ\n'
-             '1. Питание: USB-C J1 → BQ24074 → SYS → SW1 → D3 → 5V XIAO →\n'
-             '   стабилизатор XIAO 3,3 В → OLED, мотор, светодиод.\n'
-             '2. Батарейные площадки XIAO не используются.\n'
-             '3. Не подключать USB XIAO и J1 одновременно, пока не проверено.\n'
-             '4. Ток хаба не измерен; LiPo 703048 ~1000 мА·ч ≈ 12–15 ч (оценка).\n'
-             '5. Концепт: перед заказом сверить номиналы с даташитами.', 1.5)
+text(4, 82, 'ХАБ ПОКЛЁВКИ — схема rev B (2026-12-22)\n\n'
+             'Питание: USB-C XIAO → зарядка XIAO → BAT → Q1 → J2 LiPo; 3,3 В — стабилизатор XIAO → OLED, мотор.\n'
+             'Убрано из rev A: BQ24074 с обвязкой, второй USB-C, F1, VD1, D3, SW1, светодиоды (41 деталь → 17).\n'
+             'Ток хаба и ток зарядки не измерены. Концепт: перед заказом выполнить проверки из README.', 1.5)
 
-sch = ['kicad_sch', ['version', 20230121], ['generator', 'eeschema'], ['uuid', ROOT], ['paper', Q('A2')],
-       ['title_block', ['title', Q('Хаб поклёвки на XIAO ESP32-C3 — rev A')], ['date', Q('2026-11-25')],
-        ['rev', Q('A')], ['comment', 1, Q('Концепт: перед изготовлением сверить с даташитами')]],
+sch = ['kicad_sch', ['version', 20230121], ['generator', 'eeschema'], ['uuid', ROOT], ['paper', Q('A3')],
+       ['title_block', ['title', Q('Хаб поклёвки на XIAO ESP32-C3 — rev B')], ['date', Q('2026-12-22')],
+        ['rev', Q('B')], ['comment', 1, Q('Концепт: перед изготовлением сверить с даташитами')]],
        ['lib_symbols'] + list(lib_symbols.values())]
 sch += items
 sch += [['sheet_instances', ['path', Q('/'), ['page', Q('1')]]]]

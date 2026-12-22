@@ -17,7 +17,7 @@
       )
     )
     (property "Value" "XIAO_ESP32C3"
-      (at -15.24 -13.97 0)
+      (at -15.24 -19.05 0)
       (effects
         (font
           (size 1.27 1.27)
@@ -55,7 +55,7 @@
     (symbol "XIAO_ESP32C3_0_1"
       (rectangle
         (start -15.24 10.16)
-        (end 15.24 -12.7)
+        (end 15.24 -17.78)
         (stroke
           (width 0.254)
           (type default)
@@ -301,7 +301,7 @@
         )
       )
       (pin power_in line
-        (at 0 -17.78 90)
+        (at -5.08 -22.86 90)
         (length 5.08)
         (name "GND"
           (effects
@@ -311,6 +311,42 @@
           )
         )
         (number "13"
+          (effects
+            (font
+              (size 1.27 1.27)
+            )
+          )
+        )
+      )
+      (pin passive line
+        (at 0 15.24 270)
+        (length 5.08)
+        (name "BAT+"
+          (effects
+            (font
+              (size 1.27 1.27)
+            )
+          )
+        )
+        (number "16"
+          (effects
+            (font
+              (size 1.27 1.27)
+            )
+          )
+        )
+      )
+      (pin passive line
+        (at 5.08 -22.86 90)
+        (length 5.08)
+        (name "BAT-"
+          (effects
+            (font
+              (size 1.27 1.27)
+            )
+          )
+        )
+        (number "17"
           (effects
             (font
               (size 1.27 1.27)

@@ -1,9 +1,9 @@
-// Корпус хаба поклёвки rev B (тонкий): «бипер» со скруглёнными краями и откидной клипсой (ремень / подставка).
-// Плата hub rev A 68 x 40 мм, OLED SH1106 1.3" над платой, плоский LiPo 703048 (7 мм) за платой.
+// Корпус хаба поклёвки rev C (плата rev B): «бипер» со скруглёнными краями и откидной клипсой (ремень / подставка).
+// Плата hub rev B 68 x 40 мм, OLED SH1106 1.3" над платой, плоский LiPo 703048 (7 мм) за платой.
 // Все размеры в мм. Система координат: x вправо, y вверх (вид спереди), z от задней крышки к экрану.
 // Точка (0,0) — левый нижний угол платы; координаты KiCad (u, v) переводятся как x = u - 100, y = 140 - v.
 //
-// part = "assembly" | "exploded" | "shell" | "cover" | "clip" | "pusher" | "flap" | "plug_top" | "gasket"
+// part = "assembly" | "exploded" | "shell" | "cover" | "clip" | "pusher" | "plug_top" | "gasket"
 //        | "section_x" | "section_y" | "clash"
 part = "assembly";
 $fn = 40;
@@ -16,16 +16,15 @@ OLED_STANDOFF = 3.0;                       // зазор плата — плат
 OLED_T = 3.1;                              // модуль: плата 1.6 + стекло 1.5
 WIN = [31, 17];  WIN_C = [21.7, 20.6];     // окно под активную область 128x64 (сверить с модулем!)
 PLATE = [34.6, 20.6, 1.0];                 // прозрачная пластина (акрил/поликарбонат 1 мм)
-XIAO_C = [56, 28.4];                       // центр XIAO, USB-C у верхнего края платы
+XIAO_C = [58.5, 28.4];                      // центр XIAO, USB-C у верхнего края платы
 BTN = [52, 11.4];  BTN_H = 2.5;            // TL3342, высота над платой
-LEDS = [[59.4, 11.4], [40.9, 14.2], [42.9, 14.2]];   // D5 (статус), D1 (заряд), D2 (USB есть)
-USB_CHG_X = 50;                            // J1 USB-C зарядки, нижний край
-SW_X = 61.5;                               // SW1 выключатель, нижний край
-USB_XIAO_X = 56;                           // USB-C XIAO, верхний край (прошивка)
+USB_XIAO_X = XIAO_C[0];                    // единственный USB-C (зарядка и прошивка), верхний край
+GLOW = [15, 6];  GLOW_C = [58.5, 34.5];    // тонкая стенка над светодиодом заряда XIAO (точное место сверить с модулем)
+ANT = [50, 13, 0.5];  ANT_X0 = 4;          // углубление в нижней стенке под полоску-антенну FPC (длина, высота, глубина)
 
 // ---------------------------------------------------------------- аккумулятор и мотор
 BAT = [48, 30, 7];  BAT_POS = [5.0, 5.0];  // LiPo 703048: 7 x 30 x 48 мм, ~1000 мА·ч (603048 — 6 мм, ~850 мА·ч)
-MOTOR = [61, 26];  MOTOR_D = 10.4;         // монетка 10 мм на задней крышке
+MOTOR = [61, 8.5];  MOTOR_D = 10.4;         // монетка 10 мм на задней крышке
 
 // ---------------------------------------------------------------- корпус
 WALL = 2.0;  GAP = 0.5;                    // стенка и зазор до платы
@@ -67,8 +66,6 @@ module shell() {
             }
             // бобышки над отверстиями платы: в них заходят винты крышки
             for (h = HOLES) translate([h[0], h[1], Z_TOP]) cylinder(d = 4.4, h = Z_IN - Z_TOP + 0.01);
-            // световоды к светодиодам (тонкостенные трубки)
-            for (l = LEDS) translate([l[0], l[1], Z_TOP + 1.2]) cylinder(d = 3.6, h = Z_IN - Z_TOP - 1.2 + 0.01);
             // направляющая толкателя кнопки
             translate([BTN[0], BTN[1], Z_TOP + BTN_H + 1.6]) cylinder(d = 7.2, h = Z_IN - Z_TOP - BTN_H - 1.6 + 0.01);
         }
@@ -80,18 +77,14 @@ module shell() {
         // кнопка: отверстие толкателя Ø4.1 (O-кольцо 2.5 x 1.0 на толкателе)
         translate([BTN[0], BTN[1], Z_TOP]) cylinder(d = 4.1, h = 20);
         translate([BTN[0], BTN[1], Z_TOP]) cylinder(d = 5.4, h = Z_IN - Z_TOP - 0.01);   // ход фланца
-        // светодиоды: глухие окна, стенка 0.6 мм (печатать полупрозрачным PETG)
-        for (l = LEDS) translate([l[0], l[1], Z_TOP]) cylinder(d = 2.4, h = Z_IN - Z_TOP + FRONT_T - 0.6);
-        // нижний торец: USB-C зарядки и выключатель под общей ТПУ-заглушкой
-        translate([USB_CHG_X, IN0[1] + 0.5, Z_TOP + 1.6]) rotate([90, 0, 0]) rrect([-4.8, -1.9], [4.8, 1.9], 1.2, WALL + 1);
-        translate([SW_X, IN0[1] + 0.5, Z_TOP + 0.9]) rotate([90, 0, 0]) rrect([-2.6, -1.1], [2.6, 1.1], 0.5, WALL + 1);
-        translate([(USB_CHG_X + SW_X) / 2, OUT0[1] - 0.01, Z_TOP + 1.3]) rotate([-90, 0, 0])
-            rrect([-11.5, -4.2], [11.5, 4.2], 1.5, 2.0);                                   // гнездо заглушки: стенка у USB 1.2 мм
-        translate([(USB_CHG_X + SW_X) / 2 + 13.5, OUT0[1] - 0.01, Z_TOP + 1.3]) rotate([-90, 0, 0]) cylinder(d = 2.2, h = 3.0);  // якорь ремешка
-        // верхний торец: USB-C XIAO для прошивки, ТПУ-пробка
+        // светодиод заряда на XIAO: стенка 0.6 мм просвечивает (печатать полупрозрачным PETG)
+        translate([GLOW_C[0], GLOW_C[1], Z_IN - 0.01]) rrect([-GLOW[0] / 2, -GLOW[1] / 2], [GLOW[0] / 2, GLOW[1] / 2], 1, FRONT_T - 0.6 + 0.01);
+        // антенна клеится изнутри на нижнюю стенку: рядом с ней на плате нет меди
+        translate([ANT_X0, IN0[1] - ANT[2], COVER_T + 1.0]) cube([ANT[0], ANT[2] + 0.01, ANT[1]]);
+        // верхний торец: USB-C XIAO (зарядка и прошивка), ТПУ-пробка
         translate([USB_XIAO_X, IN1[1] - 0.5, Z_TOP + 1.0 + 1.6]) rotate([-90, 0, 0]) rrect([-5.0, -2.0], [5.0, 2.0], 1.0, WALL + 1);
         translate([USB_XIAO_X, OUT1[1] + 0.01, Z_TOP + 1.0 + 1.6]) rotate([90, 0, 0]) rrect([-6.0, -3.0], [6.0, 3.0], 1.5, 2.0);   // гнездо пробки
-        // место под модуль OLED (бобышки H1/H2 и световод D1 подрезаются)
+        // место под модуль OLED (бобышки H1/H2 подрезаются)
         translate([OLED[0] - 0.3, OLED[1] - 0.3, Z_TOP + OLED_STANDOFF - 0.3]) cube([OLED[2] - OLED[0] + 0.6, OLED[3] - OLED[1] + 0.6, OLED_T + 0.6]);
         // паз под плоскую прокладку по торцу
         translate([0, 0, COVER_T - 0.01]) difference() { outer(0.6); inner(0.6); }
@@ -158,12 +151,6 @@ module pusher() {    // толкатель кнопки: шток Ø4.0, кан�
         translate([0, 0, L - 2.6]) difference() { cylinder(d = 5, h = 1.0); cylinder(d = 2.6, h = 1.0); }
     }
 }
-module flap() {      // ТПУ-заглушка нижнего торца: пробка USB-C + клапан над выключателем + ремешок
-    rrect([-11.3, -4.0], [11.3, 4.0], 1.4, 1.8);
-    translate([USB_CHG_X - (USB_CHG_X + SW_X) / 2, 0.3, 1.79]) rrect([-4.5, -1.6], [4.5, 1.6], 1.0, 3.0);
-    translate([11.3, -1.0, 0]) cube([2.0, 2.0, 0.8]);
-    translate([13.5, 0, 0]) { cylinder(d = 2.2, h = 3.2); translate([0, 0, 3.2]) cylinder(d1 = 3.0, d2 = 2.2, h = 1.0); }
-}
 module plug_top() {  // ТПУ-пробка USB-C XIAO
     rrect([-5.8, -2.8], [5.8, 2.8], 1.4, 1.8);
     translate([0, 0, 1.79]) rrect([-4.5, -1.6], [4.5, 1.6], 1.0, 3.0);
@@ -179,11 +166,8 @@ module pcba() {
     color("black") translate([OLED[0] + 0.5, WIN_C[1] - 12, Z_TOP + OLED_STANDOFF + 1.6]) cube([OLED[2] - OLED[0] - 1, 24, 1.5]);
     color("royalblue") translate([XIAO_C[0] - 8.75, XIAO_C[1] - 10.5, Z_TOP]) cube([17.5, 21, 1.0]);
     color("silver") translate([XIAO_C[0] - 4.5, PCB[1] - 7.5 + 1.2, Z_TOP + 1.0]) cube([9, 7.5, 3.2]);
-    color("silver") translate([USB_CHG_X - 4.5, -0.5, Z_TOP]) cube([9, 7.3, 3.2]);
-    color("white") translate([SW_X - 4.5, 0.4, Z_TOP]) cube([9, 3.6, 1.4]);
-    color("white") translate([SW_X - 1, -0.9, Z_TOP + 0.3]) cube([2, 1.4, 1.2]);
     color("black") translate([BTN[0] - 2.25, BTN[1] - 1.75, Z_TOP]) cube([4.5, 3.5, BTN_H]);
-    color("ivory") translate([54, 31, Z_PCB - 4.8]) cube([8, 6, 4.8]);    // JST-PH снизу
+    color("ivory") translate([56.5, 31, Z_PCB - 4.8]) cube([8, 6, 4.8]);    // JST-PH снизу
     color("lightblue") translate([BAT_POS[0], BAT_POS[1], Z_BAT]) cube(BAT);
     color("gray") translate([MOTOR[0], MOTOR[1], COVER_T]) cylinder(d = 10, h = 3);
 }
@@ -202,7 +186,6 @@ if (part == "shell") translate([0, 0, Z_OUT]) rotate([180, 0, 0]) shell();     /
 if (part == "cover") cover();                                                    // наружной гранью на стол
 if (part == "clip") rotate([0, -90, 0]) clip();
 if (part == "pusher") pusher();
-if (part == "flap") flap();
 if (part == "plug_top") plug_top();
 if (part == "gasket") gasket();
 if (part == "section_x") difference() { assembly(); translate([BTN[0], -50, -50]) cube(200); }

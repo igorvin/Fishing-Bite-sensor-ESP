@@ -307,7 +307,7 @@ After power-on the hub shows for about 20 seconds how many sensors it has seen, 
 
 <sub>Frames are produced by the hub's own drawing code (`ESP_HUB/tools/render_preview.py`) with example names. The hub's interface is in Russian.</sub>
 
-**Hub button (D3):** hold 1.5 s for the hub MAC (30 seconds); short press for the status screen (another short press turns the screen off). Alerts always take priority.
+**Hub button (D3):** hold 1.5 s for the hub MAC (30 seconds); short press for the status screen (another short press turns the screen off); hold 4 s and release for deep sleep, hold 1 s to wake. A sleeping hub receives no alerts. Alerts always take priority.
 
 <p align="center"><img src="docs/images/hub-mac.png" width="256" alt="Hub MAC screen"></p>
 

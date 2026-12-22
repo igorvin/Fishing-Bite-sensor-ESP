@@ -1,4 +1,4 @@
-"""Build hub.kicad_pcb (rev A): footprints, placement, nets, outline, routing hand-off, zones, DRC.
+"""Build hub.kicad_pcb (rev B): footprints, placement, nets, outline, routing hand-off, zones, DRC.
 
 Run with KiCad's python (KiCad 7 on Linux or KiCad 8/9 on macOS):
     python3 pcb_hub.py <project dir> place|dsn|ses|drc
@@ -54,7 +54,11 @@ def kmod(name, descr, pads, fab=(), crtyd=None, labels=(), ref_at=(0, -3), pad=1
     for (t, x, y, just) in labels:
         j = f' (justify {just})' if just else ''
         o.append(f'  (fp_text user "{t}" (at {x} {y}) (layer "F.SilkS") (effects (font (size 0.8 0.8) (thickness 0.12)){j}))')
-    for (num, x, y) in pads:
+    for (num, x, y, *slot) in pads:
+        if slot:   # plated slot: pad w x h, slot w x h
+            pw, ph, sw, sh = slot
+            o.append(f'  (pad "{num}" thru_hole oval (at {x} {y}) (size {pw} {ph}) (drill oval {sw} {sh}) (layers "*.Cu" "*.Mask"))')
+            continue
         shape = 'rect' if num == '1' else 'circle'
         o.append(f'  (pad "{num}" thru_hole {shape} (at {x} {y}) (size {pad} {pad}) (drill {drill}) (layers "*.Cu" "*.Mask"))')
     o.append(')')
@@ -69,13 +73,20 @@ def write_footprints():
     pads, labels = [], []
     for i in range(7):
         pads.append((str(i + 1), -7.62, -7.62 + 2.54 * i))
-        labels.append((names[i], -6.2, -7.62 + 2.54 * i, 'left'))
+        if names[i] not in ('D2', 'D3'):   # no room next to the battery slots
+            labels.append((names[i], -6.2, -7.62 + 2.54 * i, 'left'))
         n = 14 - i
         pads.append((str(n), 7.62, -7.62 + 2.54 * i))
         labels.append((names[n - 1], 6.2, -7.62 + 2.54 * i, 'right'))
     labels.append(('USB', 0, -9.0, None))
-    open(f'{d}/XIAO_THT.kicad_mod', 'w').write(kmod(
-        'XIAO_THT', 'Seeed XIAO ESP32-C3/S3, 14 through-hole pads (castellations soldered flat or on pins)', pads,
+    # Underside battery pads: position and numbers from the official KiCad footprint MCU_Seeed_ESP32C3
+    # (2.3 x 1.3 mm pads at -4.5,-0.4 and -4.5,-2.3). Plated slots let them be soldered from the back.
+    pads.append(('16', -4.5, -0.4, 2.3, 1.3, 1.5, 0.7))
+    pads.append(('17', -4.5, -2.3, 2.3, 1.3, 1.5, 0.7))
+    labels.append(('B+', -2.4, -0.4, None))
+    labels.append(('B-', -2.4, -2.3, None))
+    open(f'{d}/XIAO_C3_BAT.kicad_mod', 'w').write(kmod(
+        'XIAO_C3_BAT', 'Seeed XIAO ESP32-C3 soldered flat: 14 through-hole pads under the castellations, 2 plated slots under BAT+/BAT-', pads,
         fab=[(-8.75, -10.5, 8.75, 10.5, 'F.SilkS'), (-8.75, -10.5, 8.75, 10.5, 'F.Fab')],
         crtyd=(-9.0, -11.8, 9.0, 10.8), labels=labels, ref_at=(0, 11.6)))
     # two wire pads for the coin motor (wires go to the back cover)
@@ -122,29 +133,20 @@ def read_netlist():
 
 # ------------------------------------------------------------------ placement (x, y, rot[, 'B' = bottom])
 PLACE = {
-    # MCU at the right, USB-C (flashing) at the top edge
-    'U2': (156.0, 111.6, 0), 'C5': (166.2, 113.4, 90), 'C6': (166.2, 109.6, 90),
-    # OLED header on the module's top edge, I2C pull-ups beside it
+    # MCU at the right edge, its USB-C (charging and flashing) at the top edge
+    'U2': (158.5, 111.6, 0), 'C5': (165.6, 124.6, 0),
+    # OLED header on the module's top edge, I2C pull-ups beside it, pin-order jumpers on the back
     'J4': (121.7, 104.1, 0), 'R15': (129.0, 104.0, 90), 'R16': (131.2, 104.0, 90),
-    # charging input at the bottom edge, status LEDs next to it (light pipe)
-    'J1': (150.0, 137.2, 0), 'R1': (145.0, 131.2, 90), 'R2': (147.0, 131.2, 90),
-    'D1': (140.9, 125.8, 90), 'R8': (140.9, 129.0, 90), 'D2': (142.9, 125.8, 90), 'R9': (142.9, 129.0, 90),
-    'F1': (135.4, 133.6, 0), 'VD1': (130.6, 133.6, 0),
-    # charger under the OLED (low parts only)
-    'U1': (127.0, 126.0, 0),
-    'R3': (124.6, 122.0, 90), 'R6': (127.2, 121.6, 90), 'C1': (130.3, 121.8, 90),   # top: ISET, SYSOFF, IN
-    'R4': (131.0, 124.6, 0), 'C2': (131.2, 127.0, 0),                              # right: ILIM, OUT
-    'R5': (123.0, 124.6, 180), 'C3': (122.8, 126.9, 180),                          # left: TS, BAT
-    # battery: protection FET, divider; LiPo connector on the bottom side between the XIAO rows
-    'Q1': (113.0, 127.0, 0), 'R10': (107.6, 121.4, 0), 'R11': (107.6, 124.0, 0), 'C4': (107.6, 126.6, 0),
-    'J2': (158.0, 106.0, 180, 'B'),
-    # power switch on the bottom edge next to the USB-C (one rubber flap covers both); D3 at the XIAO 5V pad
-    'SW1': (161.5, 137.8, 0), 'D3': (166.2, 105.6, 90),
-    'SW2': (152.0, 128.6, 0), 'C9': (152.0, 124.6, 0), 'D5': (159.4, 128.6, 0), 'R14': (159.4, 125.0, 0),
-    # motor driver under the OLED, motor wire pads in the strip between OLED and XIAO
-    'Q2': (113.0, 113.0, 0), 'R12': (108.6, 113.0, 90), 'R13': (110.6, 116.6, 0), 'D4': (118.0, 112.6, 90),
-    'C7': (113.6, 108.6, 0), 'C8': (118.0, 108.4, 0), 'J3': (143.3, 118.0, 0),
+    'JP1': (113.6, 102.6, 0, 'B'), 'JP2': (133.0, 102.6, 0, 'B'),
+    # battery: connector on the back, polarity FET and divider between OLED and XIAO
+    'J2': (160.5, 106.0, 180, 'B'), 'Q1': (145.0, 111.4, 180),
+    'R10': (145.0, 108.0, 0), 'R11': (145.0, 106.4, 0), 'C4': (147.6, 103.4, 90),
+    # button, motor driver and motor wire pads below the XIAO
+    'SW2': (152.0, 128.6, 0),
+    'R12': (142.6, 118.0, 90), 'R13': (144.4, 118.0, 90), 'Q2': (143.6, 122.6, 0),
+    'D4': (143.6, 126.4, 0), 'C7': (143.6, 129.6, 0), 'J3': (159.6, 129.0, 0),
 }
+ANT_Y = 135.6        # below this line: no copper, so the antenna strip on the case wall stays clear
 
 
 def load_fp(fpid):
@@ -257,9 +259,9 @@ def build():
         s.SetLayer(pcbnew.Edge_Cuts)
         s.SetWidth(mm(0.1))
         board.Add(s)
-    # 0.45 mm track/via keep-out strips along the edges, so Freerouting keeps the 0.3 mm edge clearance
+    # track/via keep-out: 0.45 mm along three edges (Freerouting ignores edge clearance), the whole antenna strip at the bottom
     e = 0.45
-    for (ax, ay, bx, by) in ((x1, y1, x2, y1 + e), (x1, y2 - e, x2, y2), (x1, y1, x1 + e, y2), (x2 - e, y1, x2, y2)):
+    for (ax, ay, bx, by) in ((x1, y1, x2, y1 + e), (x1, ANT_Y, x2, y2), (x1, y1, x1 + e, y2), (x2 - e, y1, x2, y2)):
         ring = pcbnew.ZONE(board)
         ring.SetIsRuleArea(True)
         ring.SetDoNotAllowTracks(True)
@@ -285,15 +287,16 @@ def build():
     s.SetWidth(mm(0.1))
     board.Add(s)
     text(board, 'OLED 1.3" above, parts < 1.3 mm', 121.7, 120.0, 0.8, pcbnew.F_Fab)
-    text(board, 'BITE HUB rev A', 121.0, 118.0, 1.2, pcbnew.B_SilkS, True)
-    text(board, 'LiPo 1+ 2-', 156.0, 112.0, 0.8, pcbnew.B_SilkS, True)
-    text(board, 'ON', 166.6, 135.4, 0.8)
+    text(board, 'BITE HUB rev B', 121.0, 118.0, 1.2, pcbnew.B_SilkS, True)
+    text(board, 'LiPo 1+ 2-', 161.0, 113.6, 0.8, pcbnew.B_SilkS, True)
+    text(board, 'JP1 JP2: OLED G-V-C-D = 1-2,  V-G-C-D = 2-3', 122.0, 107.4, 0.8, pcbnew.B_SilkS, True)
+    text(board, 'ANTENNA ON CASE WALL - KEEP CLEAR', 121.0, 137.8, 0.8, pcbnew.B_SilkS, True)
     pcbnew.SaveBoard(PCB, board)
     print('saved', PCB, 'footprints:', len(board.GetFootprints()), 'nets:', len(nets))
 
 
-POWER_HI = ['/VBUS_IN', '/VBUS_5V', '/VBAT', '/BT_P', '/SYS', '/SYS_SW', '/5V_XIAO']
-POWER = ['/3V3', 'GND', '/MOT_N']
+# battery, 3.3 V and motor paths; the rest is signal
+POWER = ['/BT_P', '/VBAT', '/3V3', '/MOT_N']
 
 
 def export_dsn():
@@ -303,11 +306,15 @@ def export_dsn():
     ok = pcbnew.ExportSpecctraDSN(board, dsn)
     print('dsn export', ok)
     txt = open(dsn).read()
-    # one net class for everything, 0.3 mm: wide enough for the 1 A charge path, narrow enough
-    # to leave the 0.5 mm-pitch BQ24074 pads (separate power classes made Freerouting drop nets)
+    # signals 0.3 mm; battery, 3.3 V and motor nets go to their own 0.6 mm class
     txt = re.sub(r'\(width 250\)', '(width 300)', txt)
-    open(dsn, 'w').write(txt)
-    print('track width 0.3 mm')
+    head, cls = txt.split('(class kicad_default', 1)
+    for net in POWER:
+        cls = re.sub(rf'(?<=\s){re.escape(net)}(?=\s)', '', cls, count=1)
+    power = ('(class power ' + ' '.join(POWER) + '\n      (circuit (use_via Via[0-1]_600:300_um))\n'
+             '      (rule (width 600) (clearance 150.1))\n    )\n    ')
+    open(dsn, 'w').write(head + power + '(class kicad_default' + cls)
+    print('track width: signals 0.3 mm, power 0.6 mm')
 
 
 def import_ses_tracks(board, path):
@@ -391,7 +398,7 @@ def import_ses():
         z.SetIsFilled(False)
         ol = z.Outline()
         ol.NewOutline()
-        for (x, y) in ((BX + 0.5, BY + 0.5), (BX + BW - 0.5, BY + 0.5), (BX + BW - 0.5, BY + BH - 0.5), (BX + 0.5, BY + BH - 0.5)):
+        for (x, y) in ((BX + 0.5, BY + 0.5), (BX + BW - 0.5, BY + 0.5), (BX + BW - 0.5, ANT_Y), (BX + 0.5, ANT_Y)):
             ol.Append(mm(x), mm(y))
         board.Add(z)
     pcbnew.ZONE_FILLER(board).Fill(board.Zones())
