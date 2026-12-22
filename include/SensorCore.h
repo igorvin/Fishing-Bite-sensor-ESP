@@ -14,6 +14,19 @@ inline bool valid(Vec3 a){return std::isfinite(a.x)&&std::isfinite(a.y)&&std::is
 inline float angleDifference(float a,float b){return std::fabs(std::remainder(a-b,360.f));}
 inline float pitch(Vec3 a){return std::atan2(-a.x,std::sqrt(a.y*a.y+a.z*a.z))*57.2957795f;}
 inline float roll(Vec3 a){return std::atan2(a.y,a.z)*57.2957795f;}
+// Tilt of the gravity direction from the armed position, split into an up/down (pitch) part and the
+// rest (roll). Unlike differencing atan2 roll angles this stays defined when the board's X axis is
+// near vertical: there roll = atan2(y,z) of two near-zero components jumped by 40 deg in wind sway
+// (field capture wind_2, 2026-12-02) and falsely SUPPRESSED the sensor. Same values as before for
+// a pure pitch or a pure roll of a flat-mounted board.
+inline void tiltChange(Vec3 now,Vec3 base,float& pitchDeg,float& rollDeg){
+    float mn=magnitude(now),mb=magnitude(base);pitchDeg=rollDeg=0;
+    if(!(mn>1e-6f)||!(mb>1e-6f))return;
+    auto clamp1=[](float v){return v<-1.f?-1.f:v>1.f?1.f:v;};
+    float total=std::acos(clamp1((now.x*base.x+now.y*base.y+now.z*base.z)/(mn*mb)))*57.2957795f;
+    pitchDeg=std::fabs(std::asin(clamp1(now.x/mn))-std::asin(clamp1(base.x/mb)))*57.2957795f;
+    rollDeg=std::sqrt(std::max(0.f,total*total-pitchDeg*pitchDeg));
+}
 struct Signal {float dynamic=0,legacy=0,impulse=0;};
 class Features {
     Vec3 gravity_{}; float base_=1; uint32_t last_=0; bool started_=false;
@@ -44,16 +57,20 @@ class Impulse {
         float step(float x){float y=b0*x+b1*x1+b2*x2-a1*y1-a2*y2;x2=x1;x1=x;y2=y1;y1=y;return y;}};
 public:
     static constexpr size_t EnvelopeSamples=5,AmbientSize=1152,RecentExcluded=112,MinHistory=100;
+    // Ambient = this percentile of the envelope, not the median (2026-12-02, user decision): wind
+    // shakes the rod almost all the time and stays in a low percentile, while a series of bites
+    // (sharp, short) would otherwise become "ambient" and mask the weaker bites that follow.
+    static constexpr size_t AmbientPercentile=20;
     static constexpr uint32_t UpdateMs=500;
 private:
     Axis x_,y_,z_;std::array<float,EnvelopeSamples> recent_{};size_t recentHead_=0;bool primed_=false;
     std::array<float,AmbientSize> history_{},scratch_{};size_t head_=0,count_=0;float ambient_=0;uint32_t updatedAt_=0;bool updated_=false;
     void refresh(){
-        // Median of the entries older than ~1 s, so a bite in progress cannot raise its own threshold.
+        // Low percentile of the entries older than ~1 s, so a bite in progress cannot raise its own threshold.
         size_t usable=count_>RecentExcluded+MinHistory?count_-RecentExcluded:count_;
         if(usable<20){ambient_=0;return;}
         for(size_t i=0;i<usable;++i)scratch_[i]=history_[(head_+AmbientSize-count_+i)%AmbientSize];
-        auto mid=scratch_.begin()+usable/2;std::nth_element(scratch_.begin(),mid,scratch_.begin()+usable);ambient_=*mid;
+        auto mid=scratch_.begin()+usable*AmbientPercentile/100;std::nth_element(scratch_.begin(),mid,scratch_.begin()+usable);ambient_=*mid;
     }
 public:
     void reset(){primed_=false;count_=head_=0;ambient_=0;updated_=false;recent_.fill(0);}
@@ -78,7 +95,7 @@ struct Config {
 inline bool validConfig(const Config& c){
     return std::isfinite(c.thresholdG)&&c.thresholdG>=.002f&&c.thresholdG<=1.f&&
         std::isfinite(c.legacyThresholdG)&&c.legacyThresholdG>=.02f&&c.legacyThresholdG<=1.f&&
-        std::isfinite(c.noiseMultiplier)&&c.noiseMultiplier>=1&&c.noiseMultiplier<=10&&
+        std::isfinite(c.noiseMultiplier)&&c.noiseMultiplier>=1&&c.noiseMultiplier<=20&&
         std::isfinite(c.upDeg)&&c.upDeg>=0&&c.upDeg<=90&&std::isfinite(c.tiltDeg)&&c.tiltDeg>=0&&c.tiltDeg<=90&&
         c.attackMs>=10&&c.attackMs<=1000&&c.releaseMs>=10&&c.releaseMs<=1000&&
         c.continuousMs>=50&&c.continuousMs<=2000&&c.repeatMs>=100&&c.repeatMs<=2000&&
@@ -261,12 +278,12 @@ public:
             return 0;
         }
         if(cfg_.suppression){
-            bool moved=(cfg_.upDeg>0&&angleDifference(pitch(orientation_),pitch(base_))>=cfg_.upDeg)||
-                (cfg_.tiltDeg>0&&angleDifference(roll(orientation_),roll(base_))>=cfg_.tiltDeg);
+            float pitchDeg,rollDeg;tiltChange(orientation_,base_,pitchDeg,rollDeg);
+            bool moved=(cfg_.upDeg>0&&pitchDeg>=cfg_.upDeg)||(cfg_.tiltDeg>0&&rollDeg>=cfg_.tiltDeg);
             if(moved&&okMagnitude>.75f&&okMagnitude<1.25f){
                 if(!over_){over_=true;overAt_=now;}
                 if(elapsed(now,overAt_)>=cfg_.suppressHoldMs){
-                    t_.suppressPitchDeg=angleDifference(pitch(orientation_),pitch(base_));t_.suppressRollDeg=angleDifference(roll(orientation_),roll(base_));
+                    t_.suppressPitchDeg=pitchDeg;t_.suppressRollDeg=rollDeg;
                     transition(State::MotionSuppressed,now);lastSuppressionTick_=now;return 0;
                 }
             }else over_=false;

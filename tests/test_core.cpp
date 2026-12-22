@@ -36,7 +36,7 @@ struct FakeFileDb {
 struct SessionIo : FakeIo {int begins=0;bool begin(){++begins;return true;}ReadStatus sample(Vec3& a){return readAccel(*this,a);}};
 // Replays a field capture through the production core with a web preset; skips the start
 // (the 2026-11-24 captures begin with a reboot) and arms 3 s later, like tools/replay.cpp.
-struct FieldResult {size_t rows=0,armedRows=0,alarms=0;};
+struct FieldResult {size_t rows=0,armedRows=0,alarms=0;float maxThresholdG=0;};
 FieldResult replayField(const char* name,uint8_t preset,uint32_t skipMs=4000){
     std::string path=std::string(__FILE__);path=path.substr(0,path.find_last_of('/'))+"/fixtures/field/"+name;
     std::ifstream in(path);require(bool(in),"field fixture present");
@@ -50,7 +50,8 @@ FieldResult replayField(const char* name,uint8_t preset,uint32_t skipMs=4000){
         ++r.rows;if(elapsed(now,origin)<skipMs)continue;
         if(!started){c.update(a,now);c.beginCalibration(now);first=now;started=true;}
         if(!armed&&c.calibrated()&&elapsed(now,first)>=3000){c.setArmed(true,now);armed=true;}
-        auto e=c.update(a,now);r.alarms+=e!=0;r.armedRows+=c.state()==State::Armed;
+        auto e=c.update(a,now);r.alarms+=e!=0;
+        if(c.state()==State::Armed){++r.armedRows;r.maxThresholdG=std::max(r.maxThresholdG,c.telemetry().effectiveG);}
     }
     return r;
 }
@@ -66,7 +67,7 @@ std::vector<std::pair<const char*,std::function<void()>>> tests={
 {"stationary-calibration",[]{SensorCore c;calibrate(c);require(c.calibration()==Calibration::Success&&c.telemetry().noiseG<.0001f,"quiet outcome and noise");}},
 {"moving-calibration",[]{SensorCore c;c.update({0,0,1},100);c.beginCalibration(100);c.update({.08f,0,1},110);require(c.state()==State::Calibrating,"a small sway sample is not handling");c.update({.9f,0,.436f},120);require(c.calibration()==Calibration::Moving&&!c.calibrated()&&c.state()==State::Disarmed&&c.telemetry().calReject==CalReject::Deviation,"a handling jolt rejects calibration");}},
 {"noisy-calibration",[]{SensorCore c;uint32_t t=calibrate(c);c.beginCalibration(t);for(int i=0;i<205;++i){t+=10;c.update({i%2?.01f:-.01f,0,1},t);}require(c.calibrated()&&c.telemetry().noiseG>.009f,"steady vibration is accepted and measured");
-  c.setArmed(true,t);for(int i=0;i<300;++i){t+=10;c.update({i%2?.01f:-.01f,0,1},t);}require(c.state()==State::Armed&&c.telemetry().effectiveG>.035f,"sharp vibration raises the running threshold");
+  c.setArmed(true,t);for(int i=0;i<1000;++i){t+=10;c.update({i%2?.01f:-.01f,0,1},t);}require(c.state()==State::Armed&&c.telemetry().effectiveG>.035f,"sustained sharp vibration raises the running threshold");
   c.setArmed(false,t);c.setArmed(true,t);for(int i=0;i<1300;++i){t+=10;c.update({0,0,1},t);}require(c.state()==State::Armed&&c.telemetry().effectiveG<.021f,"about 10 s after the vibration stops the threshold is back at the floor");}},
 {"manual-disarm",[]{SensorCore c;auto t=arm(c);c.setArmed(false,t);for(int i=0;i<1000;++i){t+=10;c.update({0,.5f,.866f},t);}require(c.state()==State::Disarmed&&!c.desiredArmed(),"manual disarm cannot auto resume");}},
 {"suppression-new-position",[]{SensorCore c;auto t=arm(c);for(int i=0;i<100;++i){t+=10;c.update({0,.8660254f,.5f},t);}require(c.state()==State::MotionSuppressed,"rod movement suppresses");for(int i=0;i<400;++i){t+=10;auto e=c.update({0,.8660254f,.5f},t);require(e==0,"no alarm while resuming at stable new position");}require(c.state()==State::Armed&&c.desiredArmed(),"resume without returning to old angle");}},
@@ -215,6 +216,40 @@ std::vector<std::pair<const char*,std::function<void()>>> tests={
   // while the simulated light bites in calm still alarm.
   for(uint8_t p=0;p<sensitivityCount;++p){auto w=replayField("wind.csv",p);require(w.armedRows>9000&&w.alarms==0,"wind: armed for most of 2 min with no alarm at every preset");}
   auto calm=replayField("calm_bites.csv",defaultSensitivity);require(calm.armedRows>4500&&calm.alarms>=30,"calm: the simulated light bites alarm at High");}},
+{"field-2026-11-24-frequent-taps",[]{
+  // Sensor log 2026-11-24 (rod on the table, ~30 s of frequent taps of varying strength): with the
+  // median ambient the threshold reached ~0.05 g and 22 of 34 taps >= 0.012 g alarmed (24 events,
+  // the firmware itself sent 26). The 20th percentile keeps the threshold lower during the series.
+  auto vh=replayField("taps_frequent.csv",4,0);require(vh.armedRows>2500&&vh.alarms>=40&&vh.maxThresholdG<.035f,"Very high: a series of taps does not mask the weaker ones");
+  auto hi=replayField("taps_frequent.csv",defaultSensitivity,0);require(hi.alarms>=35&&hi.maxThresholdG<.045f,"High: the same at the default preset");}},
+{"vertical-x-mount-sway-is-not-a-tilt",[]{
+  // Field capture wind_2 (2026-12-02): board X axis near vertical, so roll = atan2(y,z) of two small
+  // components. Wind sway swung that roll by ~40 deg and SUPPRESSED the sensor twice, hiding bites.
+  SensorCore c;Config cfg;c.configure(cfg);Vec3 up{.992f,.007f,-.117f};uint32_t t=1000;c.update(up,t);require(c.beginCalibration(t),"calibration starts");
+  for(int i=0;i<201;++i){t+=10;c.update(up,t);}require(c.calibrated()&&c.setArmed(true,t),"armed request");
+  for(int i=0;i<300&&c.state()!=State::Armed;++i){t+=10;c.update(up,t);}require(c.state()==State::Armed,"armed with X vertical");
+  for(int i=0;i<1500;++i){t+=10;float ph=float(t%200)/200.f*6.2831853f;Vec3 a=up;a.z+=.3f*std::sin(ph);a.y+=.08f*std::cos(ph);c.update(a,t);
+    require(c.state()!=State::MotionSuppressed,"5 Hz sway of +-0.3 g across the vertical axis does not suppress");}
+  Vec3 tilted{.766f,0,-.643f};/* X axis lowered from ~83 to 50 deg elevation */for(int i=0;i<100;++i){t+=10;c.update(tilted,t);}
+  require(c.state()==State::MotionSuppressed&&c.telemetry().suppressPitchDeg>25.f,"a real 33 deg tilt of the X axis still suppresses");}},
+{"field-2026-12-02-wind-2",[]{
+  // The user's capture in strong wind at Very high with 6 marked simulated bites (wind_2.marks.csv).
+  std::string path=std::string(__FILE__);path=path.substr(0,path.find_last_of('/'))+"/fixtures/field/wind_2.csv";
+  std::ifstream in(path);require(bool(in),"wind_2 fixture present");
+  SensorCore c;require(c.configure(configForSensitivity(4)),"Very high applies");
+  const uint32_t marks[]={6480158,6482924,6493661,6501800,6512894,6528155};std::vector<uint32_t> alarms;
+  std::string line;bool started=false,armed=false,suppressed=false;
+  while(std::getline(in,line)){
+    if(line.empty()||line[0]<'0'||line[0]>'9')continue;
+    std::stringstream ss(line);std::string f[4];for(auto& x:f)std::getline(ss,x,',');
+    uint32_t now=uint32_t(std::stoul(f[0]));Vec3 a{std::stof(f[1]),std::stof(f[2]),std::stof(f[3])};
+    if(!started){c.update(a,now);c.beginCalibration(now);started=true;}
+    if(!armed&&now>=6471206&&c.calibrated()){c.setArmed(true,now);armed=true;}  // the user's ARM press
+    if(c.update(a,now)==1){alarms.push_back(now);}
+    suppressed|=c.state()==State::MotionSuppressed;
+  }
+  require(armed&&!suppressed,"strong wind sway never suppresses");
+  for(uint32_t m:marks){bool hit=false;for(uint32_t al:alarms)hit|=al>=m&&al-m<=2000;require(hit,"every marked bite alarms within 2 s after the Enter press");}}},
 {"timestamp-rollover",[]{SensorCore c;uint32_t t=UINT32_MAX-1000;c.update({0,0,1},t);c.beginCalibration(t);for(int i=0;i<201;++i){t+=10;c.update({0,0,1},t);}require(c.calibrated(),"calibration spans rollover");}}
 };
 int failures=0;for(auto& test:tests){try{test.second();std::printf("PASS: %s\n",test.first);}catch(const std::exception& e){++failures;std::fprintf(stderr,"FAIL: %s: %s\n",test.first,e.what());}}

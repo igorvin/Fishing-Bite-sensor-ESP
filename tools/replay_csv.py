@@ -16,7 +16,7 @@ parser.add_argument('--arm-delay',type=int,default=3000,help='ms from first samp
 args=parser.parse_args()
 if args.arm_delay<0:parser.error('arm-delay must be nonnegative')
 # Same presets as include/Sensitivity.h (floor g, multiplier).
-presets=[(.030,10),(.022,8),(.016,7),(.012,6),(.009,5)]
+presets=[(.030,17),(.022,13),(.016,12),(.012,10),(.009,8)]
 if not 0<=args.sensitivity<len(presets):parser.error('sensitivity must be 0..4')
 floor,mult=presets[args.sensitivity]
 threshold=args.threshold if args.threshold is not None else (floor if args.mode=='dynamic' else .15)

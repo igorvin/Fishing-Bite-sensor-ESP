@@ -6,15 +6,17 @@
 namespace bite {
 // Five sensitivity presets (user decision 2026-11-24). Since the impulse detector a preset sets
 // the impulse floor (thresholdG) and the multiplier of the running ambient (noiseMultiplier):
-// effective threshold = max(floor, ambient x multiplier). "High" = the values tuned on the
-// 2026-11-24 field recordings (no false alarms in wind, 33/35 light bites in calm).
+// effective threshold = max(floor, ambient x multiplier). Since 2026-12-02 the ambient is the 20th
+// percentile, not the median, so the multipliers are ~1.67x the median-based ones (10/8/7/6/5).
+// On the 2026-11-24 field recordings: no false alarm in wind at any preset (the wind boundary is
+// x8: x7 gives one), and 35/35 light bites in calm at High.
 struct SensitivityPreset {float thresholdG,noiseMultiplier;const char* en;const char* ru;};
 constexpr SensitivityPreset sensitivityPresets[]={
-    {.030f,10.f,"Low","Низкая"},
-    {.022f,8.f,"Below medium","Ниже средней"},
-    {.016f,7.f,"Medium","Средняя"},
-    {.012f,6.f,"High","Высокая"},
-    {.009f,5.f,"Very high","Очень высокая"},
+    {.030f,17.f,"Low","Низкая"},
+    {.022f,13.f,"Below medium","Ниже средней"},
+    {.016f,12.f,"Medium","Средняя"},
+    {.012f,10.f,"High","Высокая"},
+    {.009f,8.f,"Very high","Очень высокая"},
 };
 constexpr uint8_t sensitivityCount=sizeof(sensitivityPresets)/sizeof(sensitivityPresets[0]);
 constexpr uint8_t defaultSensitivity=3;  // High
