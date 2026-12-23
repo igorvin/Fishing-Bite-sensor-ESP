@@ -382,7 +382,7 @@ void setup(){
     esp_task_wdt_config_t wc={.timeout_ms=30000,.idle_core_mask=0,.trigger_panic=true};
     if(esp_task_wdt_reconfigure(&wc)==ESP_ERR_INVALID_STATE)esp_task_wdt_init(&wc);
     esp_task_wdt_add(nullptr);
-    Serial.printf("Bite sensor %s: XIAO, checked LSM6DS3, dynamic/legacy, wake=%s, no field guarantee\n",board::name,wakeName);
+    Serial.printf("Bite sensor %s: XIAO, imu=%s, dynamic/legacy, wake=%s, no field guarantee\n",board::name,bite::imuName(imu.model()),wakeName);
 }
 void loop(){
     esp_task_wdt_reset();sett.tick();uint32_t now=millis();

@@ -54,7 +54,7 @@
 
 | Device | Parts | Notes |
 |---|---|---|
-| **Sensor** | Seeed XIAO ESP32-C3 (bench) or XIAO ESP32-S3 (PCB v4), LSM6DS3 module (I²C), green and red LEDs, passive buzzer (through a transistor), momentary push button, 3.7 V Li-ion cell, 100 kΩ / 100 kΩ battery divider | A KiCad v4.1 board and an 18650 enclosure are in [`kicad/kicad_bite`](kicad/kicad_bite) |
+| **Sensor** | Seeed XIAO ESP32-C3 (bench) or XIAO ESP32-S3 (PCB v4), LSM6DS3 module (I²C), green and red LEDs, passive buzzer (through a transistor), momentary push button, 3.7 V Li-ion cell, 100 kΩ / 100 kΩ battery divider | A KiCad v4.2 board and an 18650 enclosure are in [`kicad/kicad_bite`](kicad/kicad_bite) |
 | **Hub** | XIAO ESP32-C3 or S3, SH1106 128×64 OLED (I²C), vibration motor through a MOSFET, push button, LED, Li-ion cell, 100 kΩ / 100 kΩ divider | Separate firmware in [`ESP_HUB/`](ESP_HUB). Circuit and parts: [docs/hub-hardware.md](docs/hub-hardware.md) (Russian) |
 | **Phone** | Any smartphone with Wi-Fi and a browser | Only for configuration |
 | **Computer** | [PlatformIO](https://platformio.org/install), USB-C cable | For flashing |
@@ -65,9 +65,9 @@
 </p>
 
 <p align="center">
-  <img src="kicad/kicad_bite/docs/bite_sensor_3d_iso.png" width="420" alt="PCB v4.1 in 3D">
+  <img src="kicad/kicad_bite/docs/bite_sensor_3d_iso.png" width="420" alt="PCB v4.2 in 3D">
   <img src="kicad/kicad_bite/enclosure/img/assembly.png" width="380" alt="18650 enclosure">
-  <br><em>PCB v4.1 and the sealed tube enclosure for an 18650 cell (design files; not yet built or tested).</em>
+  <br><em>PCB v4.2 and the sealed tube enclosure for an 18650 cell (design files; not yet built or tested).</em>
 </p>
 
 ## Wiring
@@ -102,7 +102,7 @@ Do not use GP0 (BOOT button), GP3 (affects boot), GP21 (on-board RGB LED), GP19/
 
 ### Sensor — PCB v4 (XIAO ESP32-S3, environment `bite_v4_s3`)
 
-Button D1 (external 10k pull-up), battery D0, red LED D8, green LED D9, buzzer D10, LSM6DS3 on D4/D5.
+Button D1 (external 10k pull-up), battery D0, red LED D8, green LED D9, buzzer D10, LSM6DSO on D4/D5 (the firmware detects LSM6DS3 or LSM6DSO by itself). Unplug the cell (J2) before connecting the XIAO's USB-C.
 
 ### Hub
 

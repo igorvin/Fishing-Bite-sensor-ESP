@@ -1,9 +1,9 @@
-"""Generate KiCad project: bite sensor, schematic v4.1."""
+"""Generate KiCad project: bite sensor, schematic v4.2."""
 import copy, os, sys, uuid, json, math
 sys.path.insert(0, os.path.dirname(__file__))
 from sexp import parse, dump, Q, find, findall
 
-KI = '/Applications/KiCad/KiCad.app/Contents/SharedSupport'
+KI = os.environ.get('KICAD_SHARE', '/Applications/KiCad/KiCad.app/Contents/SharedSupport')
 OUT = sys.argv[1]
 PROJ = 'bite_sensor'
 os.makedirs(OUT, exist_ok=True)
@@ -295,7 +295,7 @@ def gnd_bus(pinrefs, bx):
 
 
 # =================================================================== BLOCK 1: USB-C + charger
-frame(5, 5, 58, 45, '1. Магнитный разъём зарядки и зарядное устройство BQ24074 (1 А)')
+frame(5, 5, 58, 45, '1. Магнитный разъём зарядки и зарядное устройство BQ24074 (0.8 А)')
 J1 = Part('Connector_Generic:Conn_01x02', 'J1', 'MAG_CHG 2P', 14, 16,
           fp='bs:CHG_WIRE_SPLIT', fields='right',
           desc='Wire pads to the 2-pin magnetic charging connector potted in the enclosure cap')
@@ -316,15 +316,16 @@ gnd_bus([U6.p('4'), U6.p('6')], U6.p('4')[0] - 3 * U)
 lbl(U6.p('5'), 'SYS')
 lbl(U6.p('16'), 'ISET')
 lbl(U6.p('12'), 'ILIM')
-nc(U6.p('14'))
+lbl(U6.p('14'), 'TMR')
 nc(U6.p('15'))
 lbl(U6.p('10'), 'SYS')
 lbl(U6.p('2'), 'VBAT')
 lbl(U6.p('1'), 'NTC')
 nc(U6.p('7'))
 lbl(U6.p('9'), 'CHG_N')
-two('Device:R', 'R15', '910', 9, 37, 'ISET', 'GND', RFP)
-two('Device:R', 'R16', '1.1k', 15, 37, 'ILIM', 'GND', RFP)
+two('Device:R', 'R15', '1.1k', 9, 37, 'ISET', 'GND', RFP)
+two('Device:R', 'R16', '1.8k', 15, 37, 'ILIM', 'GND', RFP)
+two('Device:R', 'R18', '56k', 39, 37, 'TMR', 'GND', RFP)
 two('Device:C', 'C12', '1uF', 41, 27, 'VBUS_5V', 'GND', CFP)
 two('Device:C', 'C13', '4.7uF', 47, 27, 'SYS', 'GND', C8FP)
 two('Device:C', 'C14', '4.7uF', 53, 27, 'VBAT', 'GND', C8FP)
@@ -332,8 +333,9 @@ LED3 = Part('Device:LED', 'LED3', 'orange CHG', 46, 39, fp='LED_SMD:LED_0603_160
 lbl(LED3.p('1'), 'CHG_N')
 lbl(LED3.p('2'), 'LED3_A')
 two('Device:R', 'R17', '1.5k', 54, 39, 'VBUS_5V', 'LED3_A', RFP)
-text(6, 42.5, 'R15: Iзар = 890/R15 ≈ 1.0 А.  R16: Iвх = 1550/R16 ≈ 1.4 А.  EN2=1, EN1=0 → режим ILIM.\n'
-              'TMR и ITERM не подключены = значения по умолчанию (сверить с даташитом BQ24074).', 1.2)
+text(6, 41.8, 'R15: Iзар = 890/R15 ≈ 0.8 А.  R16: Iвх = 1610/R16 ≈ 0.9 А (F1 держит 1.1 А).  EN2=1, EN1=0 → режим ILIM.\n'
+              'R18: таймер зарядки 10·48·R18[кОм] ≈ 7.5 ч (мин. 5.6 ч). ITERM не подключён = 10 % от Iзар.\n'
+              'Под U6 — 5 переходных отверстий к полигону GND на нижней стороне (отвод тепла).', 1.2)
 
 # =================================================================== BLOCK 2: battery + protection
 frame(5, 47, 58, 78, '2. Аккумулятор 18650 и защита (DW01A + FS8205A)')
@@ -448,7 +450,7 @@ two('Device:C', 'C7', '100uF', 108, 56, '3V3_SYS', 'GND', 'Capacitor_SMD:C_1206_
 power('PWR_FLAG', mm(114), mm(60))
 wire((mm(114), mm(60)), (mm(114), mm(61)))
 gnd_at(mm(114), mm(61))
-text(61, 69, 'USB-C XIAO — только прошивка (под крышкой корпуса). D2 (strap), D6/D7 (UART0), 5V — не подключать.\nVBAT_SENSE — только ADC1 (D0). C7 — у вывода 3V3 XIAO.', 1.2)
+text(61, 69, 'USB-C XIAO — только прошивка (под крышкой корпуса), при отсоединённом J2: иначе U3 и XIAO питают 3V3 вместе. \nD2 (strap), D6/D7 (UART0), 5V — не подключать. VBAT_SENSE — только ADC1 (D0). C7 — у вывода 3V3 XIAO.', 1.2)
 
 # =================================================================== BLOCK H: buzzer
 frame(60, 76, 117, 102, '9. Зуммер (пассивный SMD, ШИМ ~4 кГц)')
@@ -492,23 +494,23 @@ lbl(LED2.p('2'), 'LED2_A')
 gnd(LED2.p('1'))
 text(121, 69.5, '* R5 подобрать по Vf зелёного LED (~3 В)', 1.2)
 
-text(120, 76, 'ДАТЧИК ПОКЛЁВКИ — схема v4.1 (герметичный корпус)\n'
+text(120, 76, 'ДАТЧИК ПОКЛЁВКИ — схема v4.2 (герметичный корпус)\n'
               'Корпус-пенал ~84 × 29 × 32 мм, плата 73 × 24 мм над ячейкой 18650.\n\n'
               'ПРИМЕЧАНИЯ:\n'
               '1. U4: символ LSM6DS3 (распиновка = LSM6DSO);\n'
-              '   выв. 10–11 не подключены — сверить с даташитом.\n'
+              '   выв. 10–11 не подключены (так в даташите). WHO_AM_I = 0x6C.\n'
               '2. J1 — провода к магнитному разъёму в крышке. Без зарядки\n'
               '   на контактах нет напряжения (BQ24074 не пускает ток обратно).\n'
               '   Переполюсовка: VD1 открывается, F1 размыкает цепь.\n'
               '3. Выключателя нет: deep sleep (~70 мкА), пробуждение\n'
               '   по BTN (D1) и INT1 (D3). Deep sleep при VBAT < 3.3 В.\n'
-              '4. Прошивка: OTA; аварийно — USB-C XIAO под крышкой.', 1.3)
+              '4. Прошивка: OTA; аварийно — USB-C XIAO под крышкой, J2 отсоединить.', 1.3)
 
 # ------------------------------------------------------------------ write files
 sch = ['kicad_sch', ['version', 20250114], ['generator', Q('eeschema')], ['generator_version', Q('9.0')],
        ['uuid', ROOT], ['paper', Q('A3')],
-       ['title_block', ['title', Q('Датчик поклёвки на XIAO ESP32-S3 — схема v4.1')], ['date', Q('2026-11-22')],
-        ['rev', Q('v4.1')], ['comment', 1, Q('Концепт: перед изготовлением сверить с даташитами')]],
+       ['title_block', ['title', Q('Датчик поклёвки на XIAO ESP32-S3 — схема v4.2')], ['date', Q('2026-12-23')],
+        ['rev', Q('v4.2')], ['comment', 1, Q('Концепт: перед изготовлением сверить с даташитами')]],
        ['lib_symbols'] + list(lib_symbols.values())]
 sch += items
 sch += [['sheet_instances', ['path', Q('/'), ['page', Q('1')]]], ['embedded_fonts', 'no']]
