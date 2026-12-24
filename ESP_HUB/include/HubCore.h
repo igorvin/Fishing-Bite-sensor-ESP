@@ -174,6 +174,14 @@ class WakeConfirm {
   return elapsed(now,releasedAt_)>=ReleaseMs?WakeResult::Rejected:WakeResult::Waiting;
  }
 };
+// Replaces the missing power switch when the cell runs down: three valid readings in a row
+// below the cut-off (same limits as the sensor), so one sag does not put the hub to sleep.
+class LowBatteryGuard {
+ uint8_t count_=0;
+ public:
+ static constexpr float CutV=3.30f;static constexpr uint8_t Needed=3;
+ bool update(bool known,float volts){if(known&&volts<CutV){if(count_<Needed)++count_;}else count_=0;return count_>=Needed;}
+};
 inline int batteryPercent(float v){if(!std::isfinite(v)||v<2.5f||v>4.5f)return -1;
  const float volts[]={3.45f,3.55f,3.63f,3.70f,3.75f,3.80f,3.85f,3.98f,4.10f,4.18f};
  int p=0;for(int i=0;i<10;++i)if(v>=volts[i])p=(i+1)*10;return p;

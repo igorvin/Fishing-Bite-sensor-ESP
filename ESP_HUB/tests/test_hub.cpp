@@ -183,6 +183,12 @@ int main(){
   Button held;held.begin(true,0);CHECK(held.update(true,5000)==ButtonEvent::None&&held.update(false,5100)==ButtonEvent::None&&held.update(false,5150)==ButtonEvent::None);
   Button wrap;uint32_t t=0xffffff00u;wrap.begin(false,t);wrap.update(true,t);wrap.update(true,t+50);CHECK(wrap.update(true,t+1549)==ButtonEvent::None&&wrap.update(true,t+1550)==ButtonEvent::LongPress);
  });
+ TEST("low-battery-sleep-needs-three-valid-readings",{
+  LowBatteryGuard g;CHECK(!g.update(true,3.29f)&&!g.update(true,3.2f)&&g.update(true,3.2f));
+  LowBatteryGuard sag;CHECK(!sag.update(true,3.1f)&&!sag.update(true,3.1f)&&!sag.update(true,3.5f)&&!sag.update(true,3.1f));
+  LowBatteryGuard absent;for(int i=0;i<10;++i)CHECK(!absent.update(batteryPercent(0.1f)>=0,0.1f));// no battery: never sleeps
+  LowBatteryGuard edge;for(int i=0;i<10;++i)CHECK(!edge.update(true,3.30f));
+ });
  TEST("button-sleep-after-release",{
   Button b;b.begin(false,0);b.update(true,1000);b.update(true,1050);
   CHECK(b.update(true,2550)==ButtonEvent::LongPress&&b.update(true,5049)==ButtonEvent::None);

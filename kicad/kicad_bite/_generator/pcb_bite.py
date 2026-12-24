@@ -123,6 +123,7 @@ PLACE = {
     # buck-boost (EN = SYS, no power switch)
     'U3': (128.4, 111.5, 0), 'L1': (123.4, 111.5, 90), 'C5': (125.2, 107.6, 0), 'C6': (128.8, 107.6, 0),
     'C4': (126.0, 115.4, 0),
+    'C15': (131.0, 111.48, 90), 'R19': (131.96, 112.2, 90),    # VINA filter, 0402: right beside pins 8 and 9
     # top UI at the closed right end: button under the O-ring pusher, LEDs beside it, buzzer
     'SW2': (166.0, 112.0, 90), 'LED1': (166.0, 105.5, 90), 'LED2': (166.0, 118.5, 90),
     'R4': (162.6, 105.6, 90), 'R5': (162.6, 118.4, 90),
@@ -383,7 +384,7 @@ def stitch_gnd(board, gnd):
 def import_ses():
     board = pcbnew.LoadBoard(PCB)
     ses = f'{PRJ}/_route/bite_sensor.ses'
-    ok = pcbnew.ImportSpecctraSES(board, ses)
+    ok = pcbnew.ImportSpecctraSES(board, ses) if os.path.exists(ses) else 'skipped (no .ses)'
     print('ses import', ok, 'tracks:', len(board.GetTracks()))
     gnd = board.FindNet('GND')
     for t in board.GetTracks():

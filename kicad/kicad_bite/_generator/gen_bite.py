@@ -413,12 +413,17 @@ frame(60, 5, 117, 36, '3. Стабилизатор 3.3 В (buck-boost)')
 two('Device:C', 'C4', '10uF', 66, 20, 'SYS', 'GND', C8FP)
 U3 = Part('Regulator_Switching:TPS63001', 'U3', 'TPS63001', 97, 20, fp='Package_SON:Texas_DRC0010J')
 lbl(U3.p('5'), 'SYS')
-lbl(U3.p('8'), 'SYS')
+lbl(U3.p('8'), 'VINA')
+two('Device:R', 'R19', '100', 72, 20, 'SYS', 'VINA', 'Resistor_SMD:R_0402_1005Metric')
+two('Device:C', 'C15', '100nF', 78, 20, 'VINA', 'GND', 'Capacitor_SMD:C_0402_1005Metric')
+power('PWR_FLAG', mm(83), mm(12))
+wire((mm(83), mm(12)), (mm(83), mm(13)))
+label(mm(83), mm(13), 'VINA', (-1, 0))
 lbl(U3.p('6'), 'SYS')
 x, y, dx, dy = U3.p('7')
 wire((x, y), (x - 2 * U, y))
 power('GND', x - 2 * U, y, rot=270)
-L1 = Part('Device:L', 'L1', '1.5uH', 89, 22, fp='Inductor_SMD:L_Bourns-SRN4018', fields='left')
+L1 = Part('Device:L', 'L1', '2.2uH', 89, 22, fp='Inductor_SMD:L_Bourns-SRN4018', fields='left')
 l1x, l1y = U3.p('4')[:2]
 l2x, l2y = U3.p('2')[:2]
 wire((l1x, l1y), (mm(89), l1y), L1.p('1')[:2])
@@ -434,7 +439,7 @@ gnd_at(px, gy + U)
 two('Device:C', 'C5', '22uF', 107, 20, '3V3_SYS', 'GND', C8FP)
 two('Device:C', 'C6', '22uF', 113, 20, '3V3_SYS', 'GND', C8FP)
 text(61, 29.5, 'TPS63001: фикс. 3.3 В, FB → VOUT. EN=0 → выход отключён (load disconnect).\n'
-               'PS/SYNC=0 → энергосбережение. L1: Isat ≥ 2.5 А. Силовую петлю делать короткой.\n'
+               'PS/SYNC=0 → энергосбережение. L1: 2.2 мкГн, Isat ≥ 2.5 А. R19 и C15 — фильтр питания VINA (как в схеме TI).\n'
                'EN = SYS: выключателя нет, «выкл» = deep sleep ESP32-S3 (корпус герметичный).', 1.2)
 
 # =================================================================== BLOCK D: MCU

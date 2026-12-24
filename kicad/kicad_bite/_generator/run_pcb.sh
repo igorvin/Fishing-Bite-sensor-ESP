@@ -25,8 +25,9 @@ $KPY $S/pcb_bite.py "$PRJ" place 2>&1 | grep -E "saved|reused|NOT|rror" || true
 $KC sch erc -o docs/erc_report.txt bite_sensor.kicad_sch 2>&1 | grep -i violations || true
 $KPY $S/pcb_bite.py "$PRJ" dsn 2>&1 | grep -E "dsn export" || true
 rm -f _route/bite_sensor.ses
-(cd _route && $JAVA -Djava.awt.headless=true -jar "$JAR" --gui.enabled=false -de bite_sensor.dsn -do bite_sensor.ses -mp 40 -mt 0 > fr.log 2>&1)
-grep -E "Auto-routing stage completed" _route/fr.log | sed 's/.*completed:/routing:/' | cut -c1-140
+# SKIP_ROUTE=1: keep the existing/hand-made routing as it is, only refill the zones
+[ -n "$SKIP_ROUTE" ] || (cd _route && $JAVA -Djava.awt.headless=true -jar "$JAR" --gui.enabled=false -de bite_sensor.dsn -do bite_sensor.ses -mp 40 -mt 0 > fr.log 2>&1)
+[ -n "$SKIP_ROUTE" ] || grep -E "Auto-routing stage completed" _route/fr.log | sed 's/.*completed:/routing:/' | cut -c1-140
 $KPY $S/pcb_bite.py "$PRJ" ses 2>&1 | grep -E "ses import|widen|stitching|zones|rror" || true
 $KC pcb drc --schematic-parity -o docs/drc_report.txt bite_sensor.kicad_pcb 2>&1 | grep -iE "Found" || true
 

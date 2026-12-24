@@ -26,15 +26,25 @@
 // No on-board charger: battery through a charge/protection module, divider to GPIO7.
 constexpr int LedPin=8,MotorPin=9,BatteryPin=7,ButtonPin=6,SdaPin=4,SclPin=5;
 constexpr const char* PinNames="LED GPIO8, motor GPIO9, button GPIO6, battery GPIO7, OLED SDA/SCL GPIO4/5";
+constexpr bool SleepOnLowBattery=false;
+#elif defined(HUB_BOARD_REV_B)
+// Hub PCB rev B (env hub_rev_b, XIAO ESP32-C3): no LED; the battery divider sits on D1 (GPIO3)
+// because A0 is GPIO2, a strapping pin. The divider is always fitted, so a flat cell is
+// recognised reliably and the hub goes to deep sleep by itself.
+constexpr int LedPin=-1,MotorPin=D2,BatteryPin=D1,ButtonPin=D3,SdaPin=D4,SclPin=D5;
+constexpr const char* PinNames="motor D2, button D3, battery D1, OLED SDA/SCL D4/D5 (PCB rev B)";
+constexpr bool SleepOnLowBattery=true;
 #else
 constexpr int LedPin=D1,MotorPin=D2,BatteryPin=A0,ButtonPin=D3,SdaPin=D4,SclPin=D5;
 constexpr const char* PinNames="LED D1, motor D2, button D3, battery A0, OLED SDA/SCL D4/D5";
+constexpr bool SleepOnLowBattery=false; // a bench hub may have no divider: A0 would float
 #endif
 constexpr uint8_t RadioChannel=1; // Existing sensor softAP defaults to channel 1; verify on the physical pair.
 hub::DriverSession<Adafruit_SH1106G> oled;
 hub::Model model;
 hub::Motor motor;
 hub::Button button;
+hub::LowBatteryGuard lowBattery;bool lowBatterySleep=false;
 struct Incoming {bool control=false;hub::Event event{};startup::Message message{};};
 hub::Ring<Incoming,hub::RxDepth> inbox;
 startup::Discovery discovery;bool discoveryStarted=false;uint32_t controlReceived=0,controlSent=0;
@@ -96,10 +106,11 @@ bool armWake(){
  (void)pin;return false;
 #endif
 }
+void setLed(bool on){if(LedPin>=0)digitalWrite(LedPin,on?HIGH:LOW);}
 // Caller guarantees the button is released. No alerts are received while asleep.
 void enterSleep(){
  if(!armWake()){Serial.println("HUB error: this board cannot wake from its button pin; staying awake");return;}
- digitalWrite(MotorPin,LOW);digitalWrite(LedPin,LOW);
+ digitalWrite(MotorPin,LOW);setLed(false);
  if(oledReady)oled->oled_command(SH110X_DISPLAYOFF);
  if(radioReady){esp_now_deinit();radioReady=false;}
  WiFi.mode(WIFI_OFF);
@@ -122,6 +133,10 @@ void readBattery(){
  // Existing 100k/100k divider. Unknown without a valid single-cell voltage;
  // this does not prove a battery is attached or establish remaining runtime.
  hubVoltage=float(sum)/16.f*.002f;hubBattery=hub::batteryPercent(hubVoltage);
+ if(SleepOnLowBattery&&!lowBatterySleep&&lowBattery.update(hubBattery>=0,hubVoltage)){
+  lowBatterySleep=true;motor.start(3,millis());
+  Serial.printf("HUB battery %.2f V: going to deep sleep, charge the hub\n",hubVoltage);
+ }
 }
 // The boot "Hub MAC" line is usually lost: native USB re-enumerates after reset, so
 // the monitor reconnects too late. help/status/mac repeat it on demand.
@@ -172,7 +187,7 @@ void updateOled(uint32_t now){
  lastFrame=frame;frameValid=true;
 }
 void setup(){
- pinMode(LedPin,OUTPUT);pinMode(MotorPin,OUTPUT);digitalWrite(MotorPin,LOW);pinMode(ButtonPin,INPUT_PULLUP);
+ if(LedPin>=0)pinMode(LedPin,OUTPUT);pinMode(MotorPin,OUTPUT);digitalWrite(MotorPin,LOW);pinMode(ButtonPin,INPUT_PULLUP);
  auto cause=esp_sleep_get_wakeup_cause();
  if(cause==ESP_SLEEP_WAKEUP_GPIO||cause==ESP_SLEEP_WAKEUP_EXT0){
   // Before radio and OLED: a short touch goes straight back to sleep.
@@ -218,15 +233,19 @@ void loop(){
  // Otherwise a failed bus could delay switching the motor off.
  if(!motor.busy()){
   beginRadio(now);beginOled(now);
-  if(batteryRequested||(model.power(now)!=hub::Power::Off&&hub::elapsed(now,lastBatteryAt)>=5000)){readBattery();lastBatteryAt=now;}
+  // With the screen off only the low-battery guard samples, once a minute.
+  const bool screenOn=model.power(now)!=hub::Power::Off;
+  if(batteryRequested||((screenOn||SleepOnLowBattery)&&hub::elapsed(now,lastBatteryAt)>=(screenOn?5000u:60000u))){readBattery();lastBatteryAt=now;}
   if(discovery.due(now)){const uint8_t broadcast[6]={255,255,255,255,255,255};sendControl(broadcast,discovery.take());}
   updateOled(now);
+  // The warning vibration has ended; a held button would wake the chip at once, so wait for release.
+  if(lowBatterySleep&&!motor.busy()&&digitalRead(ButtonPin)!=LOW)enterSleep();
  }
  // Paint a newly awakened alert before energising the motor. No I2C transfer
  // can then stretch an already running motor pulse.
  if(motorRequest)motor.start(motorRequest,millis());
  digitalWrite(MotorPin,motor.tick(millis())?HIGH:LOW);
  bool sleeping=model.power(now)==hub::Power::Off;
- digitalWrite(LedPin,!sleeping?HIGH:LOW);
+ setLed(!sleeping);
  delay(1);
 }
