@@ -141,8 +141,22 @@ def sym_pins(sd):
     return res
 
 
+# ------------------------------------------------------------------ exact parts: ref -> (MPN, LCSC number, rating)
+BOM = {}
+for _refs, _part in {
+    'C4': ('CC0603KRX7R9BB104', 'C14663', '50V X7R'), 'C5 C7': ('CL21A226MAQNNNE', 'C45783', '25V X5R'),
+    'R10 R11 R13': ('0603WAF1003T5E', 'C25803', '1%'), 'R12': ('0603WAF1000T5E', 'C22775', '1%'),
+    'R15 R16': ('0603WAF4701T5E', 'C23162', '1%'),
+    'D4': ('B5819W', 'C2943878', '40V 1A'), 'Q1': ('AO3401A', 'C15127', '30V'), 'Q2': ('AO3400A', 'C20917', '30V'),
+    'J2': ('JST S2B-PH-SM4-TB', '', ''), 'U2': ('Seeed 113991054', '', ''),
+    'SW2': ('TL3342F160QG', 'C2886898', '1.6N; same body: TL3342F260QG C2886894, 2.6N'),
+}.items():
+    for _r in _refs.split():
+        BOM[_r] = _part
+
+
 class Part:
-    def __init__(self, lib_id, ref, value, x, y, fp=None, desc=None, fields='lib', hide_val=False, mpn=None):
+    def __init__(self, lib_id, ref, value, x, y, fp=None, desc=None, fields='lib', hide_val=False):
         sd = get_symdef(lib_id)
         if lib_id not in lib_symbols:
             emb = copy.deepcopy(sd)
@@ -157,16 +171,15 @@ class Part:
         props = {p[1]: p for p in findall(sd, 'property')}
         power = ref.startswith('#')
         inst = ['symbol', ['lib_id', Q(lib_id)], ['at', X, Y, 0], ['unit', 1],
-                ['in_bom', 'no' if power else 'yes'], ['on_board', 'no' if power else 'yes'], ['dnp', 'no'],
+                ['in_bom', 'no' if power or ref.startswith('JP') else 'yes'], ['on_board', 'no' if power else 'yes'], ['dnp', 'no'],
                 ['uuid', uid()]]
         vals = {'Reference': ref, 'Value': value}
         if fp is not None:
             vals['Footprint'] = fp
         if desc is not None:
             vals['Description'] = desc
-        if mpn:
-            vals['MPN'] = mpn
-        for key in ('Reference', 'Value', 'Footprint', 'Datasheet', 'Description', 'MPN'):
+        vals.update({k: v for k, v in zip(('MPN', 'LCSC', 'Rating'), BOM.get(ref, ())) if v})
+        for key in ('Reference', 'Value', 'Footprint', 'Datasheet', 'Description', 'MPN', 'LCSC', 'Rating'):
             lp = props.get(key)
             if key not in vals and not lp:
                 continue
@@ -259,8 +272,8 @@ def frame(x1, y1, x2, y2, title):
     text(x1 + 0.5, y1 + 0.5, title, 1.8, bold=True)
 
 
-def two(lib_id, ref, val, x, y, top, bot, fp, mpn=None):
-    pr = Part(lib_id, ref, val, x, y, fp=fp, fields='right', mpn=mpn)
+def two(lib_id, ref, val, x, y, top, bot, fp):
+    pr = Part(lib_id, ref, val, x, y, fp=fp, fields='right')
     for num, net in (('1', top), ('2', bot)):
         if net == 'GND':
             gnd(pr.p(num))
@@ -279,7 +292,7 @@ SOT = 'Package_TO_SOT_SMD:SOT-23'
 frame(4, 4, 60, 40, '1. LiPo 1S, защита полярности, делитель')
 J2 = Part('Connector_Generic:Conn_01x02', 'J2', 'LiPo JST-PH', 10, 16,
           fp='Connector_JST:JST_PH_S2B-PH-SM4-TB_1x02-1MP_P2.00mm_Horizontal', fields='right',
-          desc='LiPo 1S with its own protection board (PCM); 1 = +, 2 = -', mpn='JST S2B-PH-SM4-TB')
+          desc='LiPo 1S with its own protection board (PCM); 1 = +, 2 = -')
 lbl(J2.p('1'), 'BT_P')
 gnd(J2.p('2'))
 Q1 = Part('Transistor_FET:AO3401A', 'Q1', 'AO3401A', 26, 16, fp=SOT, fields='right')
@@ -299,7 +312,7 @@ text(5, 29, 'Аккумулятор — со своей платой защит�
 # ============================================================ 2. MCU
 frame(62, 4, 132, 46, '2. XIAO ESP32-C3: USB-C, зарядка, 3,3 В')
 U2 = Part('hub:XIAO_ESP32C3', 'U2', 'XIAO ESP32-C3', 94, 23, fp='hub:XIAO_C3_BAT',
-          fields=((-15.24, 12.7), (-15.24, -20.32)), mpn='Seeed 113991054')
+          fields=((-15.24, 12.7), (-15.24, -20.32)))
 for num, net in (('2', 'VBAT_SENSE'), ('3', 'MOTOR'), ('4', 'BTN'), ('5', 'SDA'), ('6', 'SCL'),
                  ('12', '3V3'), ('16', 'VBAT')):
     lbl(U2.p(num), net)
@@ -334,11 +347,10 @@ text(5, 73, 'D2 = HIGH → вибрация. R13 держит мотор вык�
 
 # ============================================================ 4. UI: button, OLED
 frame(62, 48, 132, 78, '4. Кнопка и OLED SH1106 1,3″')
-SW2 = Part('Switch:SW_Push', 'SW2', 'TL3342', 68, 56, fp='Button_Switch_SMD:SW_SPST_TL3342', fields='right',
-           mpn='E-Switch TL3342F160QG')
+SW2 = Part('Switch:SW_Push', 'SW2', 'TL3342', 68, 56, fp='Button_Switch_SMD:SW_SPST_TL3342', fields='right')
 lbl(SW2.p('1'), 'BTN')
 gnd(SW2.p('2'))
-J4 = Part('Connector_Generic:Conn_01x04', 'J4', 'OLED', 110, 58, fp='Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical',
+J4 = Part('Connector_Generic:Conn_01x04', 'J4', 'OLED', 110, 58, fp='hub:OLED_SH1106_13_HDR',
           fields='right', desc='SH1106 1.3in I2C module; pins 1/2 are GND/VCC or VCC/GND, set by JP1/JP2')
 lbl(J4.p('1'), 'OLED_1')
 lbl(J4.p('2'), 'OLED_2')

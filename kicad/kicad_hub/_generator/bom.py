@@ -12,7 +12,7 @@ for s in findall(sch, 'symbol'):
     p = {x[1]: x[2] for x in findall(s, 'property')}
     if p.get('Reference', '#').startswith('#'):
         continue
-    key = (p.get('Value', ''), p.get('Footprint', '').split(':')[-1], p.get('MPN', ''))
+    key = (p.get('Value', ''), p.get('Footprint', '').split(':')[-1], p.get('MPN', ''), p.get('LCSC', ''), p.get('Rating', ''))
     groups.setdefault(key, []).append(p['Reference'])
 
 
@@ -22,7 +22,7 @@ def order(ref):
 
 
 w = csv.writer(sys.stdout)
-w.writerow(['Qty', 'References', 'Value', 'Footprint', 'MPN / note'])
-for (val, fp, mpn), refs in sorted(groups.items(), key=lambda kv: order(sorted(kv[1], key=order)[0])):
+w.writerow(['Qty', 'References', 'Value', 'Footprint', 'MPN', 'LCSC', 'Rating'])
+for (val, fp, *part), refs in sorted(groups.items(), key=lambda kv: order(sorted(kv[1], key=order)[0])):
     refs.sort(key=order)
-    w.writerow([len(refs), ' '.join(refs), val, fp, mpn])
+    w.writerow([len(refs), ' '.join(refs), val, fp, *part])

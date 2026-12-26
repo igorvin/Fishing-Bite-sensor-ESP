@@ -1,7 +1,7 @@
 """Build hub.kicad_pcb (rev B): footprints, placement, nets, outline, routing hand-off, zones, DRC.
 
 Run with KiCad's python (KiCad 7 on Linux or KiCad 8/9 on macOS):
-    python3 pcb_hub.py <project dir> place|dsn|ses|drc
+    python3 pcb_hub.py <project dir> place|dsn|ses|stitch|drc
 """
 import os, re, subprocess, sys
 import pcbnew
@@ -115,7 +115,8 @@ def read_schematic():
         ref = props.get('Reference', '')
         if ref.startswith('#'):
             continue
-        res[ref] = dict(uuid=find(s, 'uuid')[1], fp=props.get('Footprint', ''), value=props.get('Value', ''))
+        res[ref] = dict(uuid=find(s, 'uuid')[1], fp=props.get('Footprint', ''), value=props.get('Value', ''),
+                        props=props)
     return res
 
 
@@ -177,6 +178,16 @@ def text(board, s, x, y, size=1.0, layer=None, mirrored=False):
     board.Add(t)
 
 
+def copy_fields(fp, props):
+    """Datasheet, description and exact part numbers: schematic -> footprint, hidden."""
+    if not hasattr(fp, 'SetField'):      # KiCad 7
+        return
+    for k in ('Datasheet', 'Description', 'MPN', 'LCSC', 'Rating'):
+        if k in props:
+            fp.SetField(k, props[k])
+            next(f for f in fp.GetFields() if f.GetName() == k).SetVisible(False)
+
+
 def build():
     write_footprints()
     syms = read_schematic()
@@ -202,13 +213,11 @@ def build():
         if ref not in PLACE:
             missing.append(ref)
             continue
-        fpid = info['fp']
-        if ref == 'J4':
-            fpid = 'hub:OLED_SH1106_13_HDR'
-        fp = load_fp(fpid)
+        fp = load_fp(info['fp'])
         board.Add(fp)
         fp.SetReference(ref)
         fp.SetValue(info['value'])
+        copy_fields(fp, info['props'])
         x, y, rot = PLACE[ref][:3]
         fp.SetPosition(V(x, y))
         if len(PLACE[ref]) > 3 and PLACE[ref][3] == 'B':
@@ -406,6 +415,47 @@ def import_ses():
     print('zones filled, saved')
 
 
+# extra GND vias next to the pads whose return path was long
+GND_AT = [(164.4, 122.4), (166.6, 122.4), (161.9, 112.0), (153.9, 118.0), (143.9, 124.0), (146.0, 130.6),
+          (152.0, 129.9), (161.9, 118.0), (156.0, 114.0), (150.0, 104.0)]
+
+
+def stitch():
+    """Existing routed board: refresh links and part numbers from the schematic, then join both GND pours
+    with vias on a 4 mm grid wherever both sides are solid. Routing and placement stay as they are."""
+    board = pcbnew.LoadBoard(PCB)
+    for ref, info in read_schematic().items():
+        fp = board.FindFootprintByReference(ref)
+        fp.SetPath(pcbnew.KIID_PATH('/' + info['uuid']))
+        fp.SetValue(info['value'])
+        copy_fields(fp, info['props'])
+    pcbnew.ZONE_FILLER(board).Fill(board.Zones())
+    gnd = board.FindNet('GND')
+    zones = {z.GetLayer(): z for z in board.Zones() if not z.GetIsRuleArea()}
+    pads = [p for f in board.GetFootprints() for p in f.Pads()]
+    near = [V(0.5 * a, 0.5 * b) for a in (-1, 0, 1) for b in (-1, 0, 1)]
+    grid = [(BX + 2 + 4 * i, BY + 2 + 4 * j) for i in range(int(BW / 4)) for j in range(int(BH / 4))]
+    n = 0
+    for x, y in GND_AT + grid:
+        c = V(x, y)
+        if not all(zones[la].HitTestFilledArea(la, c + d) for la in zones for d in near):
+            continue
+        if any(p.HitTest(c + d) for p in pads for d in near):      # never in a solder pad
+            continue
+        if any(t.GetClass() == 'PCB_VIA' and (t.GetPosition() - c).EuclideanNorm() < mm(1.2) for t in board.GetTracks()):
+            continue
+        v = pcbnew.PCB_VIA(board)
+        v.SetPosition(c)
+        v.SetWidth(mm(0.6))
+        v.SetDrill(mm(0.3))
+        v.SetNet(gnd)
+        board.Add(v)
+        n += 1
+    pcbnew.ZONE_FILLER(board).Fill(board.Zones())
+    pcbnew.SaveBoard(PCB, board)
+    print('GND stitching vias added:', n)
+
+
 def drc():
     board = pcbnew.LoadBoard(PCB)
     out = f'{PRJ}/docs/drc_report.txt'
@@ -415,4 +465,4 @@ def drc():
     print('drc report', ok, out)
 
 
-{'place': build, 'dsn': export_dsn, 'ses': import_ses, 'drc': drc}[STAGE]()
+{'place': build, 'dsn': export_dsn, 'ses': import_ses, 'stitch': stitch, 'drc': drc}[STAGE]()

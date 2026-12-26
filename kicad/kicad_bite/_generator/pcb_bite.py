@@ -92,7 +92,8 @@ def read_schematic():
         if ref.startswith('#'):
             continue
         res[ref] = dict(uuid=find(s, 'uuid')[1], fp=props.get('Footprint', ''), value=props.get('Value', ''),
-                        datasheet=props.get('Datasheet', ''), desc=props.get('Description', ''))
+                        datasheet=props.get('Datasheet', ''), desc=props.get('Description', ''),
+                        extra={k: props[k] for k in ('MPN', 'LCSC', 'Rating') if k in props})
     return res
 
 
@@ -122,7 +123,7 @@ PLACE = {
     'J2': (101.7, 112.0, 270, 'B'),
     # buck-boost (EN = SYS, no power switch)
     'U3': (128.4, 111.5, 0), 'L1': (123.4, 111.5, 90), 'C5': (125.2, 107.6, 0), 'C6': (128.8, 107.6, 0),
-    'C4': (126.0, 115.4, 0),
+    'C4': (127.15, 115.2, 0),
     'C15': (131.0, 111.48, 90), 'R19': (131.96, 112.2, 90),    # VINA filter, 0402: right beside pins 8 and 9
     # top UI at the closed right end: button under the O-ring pusher, LEDs beside it, buzzer
     'SW2': (166.0, 112.0, 90), 'LED1': (166.0, 105.5, 90), 'LED2': (166.0, 118.5, 90),
@@ -230,6 +231,9 @@ def build():
             fp.GetField(pcbnew.FIELD_T_DESCRIPTION).SetText(info['desc'])
         except Exception as ex:
             print('field set failed', ex)
+        for k, v in info['extra'].items():
+            fp.SetField(k, v)
+            next(f for f in fp.GetFields() if f.GetName() == k).SetVisible(False)
         x, y, rot = PLACE[ref][:3]
         fp.SetPosition(V(x, y))
         if len(PLACE[ref]) > 3 and PLACE[ref][3] == 'B':
@@ -397,7 +401,7 @@ def import_ses():
         z = pcbnew.ZONE(board)
         z.SetLayer(layer)
         z.SetNet(gnd)
-        z.SetLocalClearance(mm(0.3))
+        z.SetLocalClearance(mm(0.2))
         z.SetMinThickness(mm(0.25))
         z.SetPadConnection(pcbnew.ZONE_CONNECTION_FULL)
         z.SetIsFilled(False)

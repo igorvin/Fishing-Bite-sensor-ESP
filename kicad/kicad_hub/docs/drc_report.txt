@@ -1,10 +1,62 @@
-** Drc report for /home/user/Fishing-Bite-sensor-ESP/kicad/kicad_hub/hub.kicad_pcb **
-** Created on 2026-12-24 08:17:56 **
+** Drc report for hub.kicad_pcb **
+** Created on 2026-12-26T22:49:05 **
+** Report includes: Errors, Warnings **
 
-** Found 0 DRC violations **
+** Found 14 DRC violations **
+[lib_footprint_mismatch]: Footprint 'R_0603_1608Metric' does not match copy in library 'Resistor_SMD'
+    Local override; warning
+    @(142.6000 mm, 118.0000 mm): Footprint R12
+[lib_footprint_mismatch]: Footprint 'SOT-23' does not match copy in library 'Package_TO_SOT_SMD'
+    Local override; warning
+    @(145.0000 mm, 111.4000 mm): Footprint Q1
+[lib_footprint_mismatch]: Footprint 'SOT-23' does not match copy in library 'Package_TO_SOT_SMD'
+    Local override; warning
+    @(143.6000 mm, 122.6000 mm): Footprint Q2
+[lib_footprint_mismatch]: Footprint 'R_0603_1608Metric' does not match copy in library 'Resistor_SMD'
+    Local override; warning
+    @(145.0000 mm, 106.4000 mm): Footprint R11
+[lib_footprint_mismatch]: Footprint 'R_0603_1608Metric' does not match copy in library 'Resistor_SMD'
+    Local override; warning
+    @(131.2000 mm, 104.0000 mm): Footprint R16
+[lib_footprint_mismatch]: Footprint 'C_0603_1608Metric' does not match copy in library 'Capacitor_SMD'
+    Local override; warning
+    @(147.6000 mm, 103.4000 mm): Footprint C4
+[lib_footprint_mismatch]: Footprint 'C_0805_2012Metric' does not match copy in library 'Capacitor_SMD'
+    Local override; warning
+    @(165.6000 mm, 124.6000 mm): Footprint C5
+[lib_footprint_mismatch]: Footprint 'R_0603_1608Metric' does not match copy in library 'Resistor_SMD'
+    Local override; warning
+    @(129.0000 mm, 104.0000 mm): Footprint R15
+[lib_footprint_mismatch]: Footprint 'R_0603_1608Metric' does not match copy in library 'Resistor_SMD'
+    Local override; warning
+    @(144.4000 mm, 118.0000 mm): Footprint R13
+[lib_footprint_mismatch]: Footprint 'C_0805_2012Metric' does not match copy in library 'Capacitor_SMD'
+    Local override; warning
+    @(143.6000 mm, 129.6000 mm): Footprint C7
+[lib_footprint_mismatch]: Footprint 'R_0603_1608Metric' does not match copy in library 'Resistor_SMD'
+    Local override; warning
+    @(145.0000 mm, 108.0000 mm): Footprint R10
+[lib_footprint_mismatch]: Footprint 'SolderJumper-3_P1.3mm_Open_RoundedPad1.0x1.5mm' does not match copy in library 'Jumper'
+    Local override; warning
+    @(133.0000 mm, 102.6000 mm): Footprint JP2
+[lib_footprint_mismatch]: Footprint 'SolderJumper-3_P1.3mm_Open_RoundedPad1.0x1.5mm' does not match copy in library 'Jumper'
+    Local override; warning
+    @(113.6000 mm, 102.6000 mm): Footprint JP1
+[lib_footprint_mismatch]: Footprint 'JST_PH_S2B-PH-SM4-TB_1x02-1MP_P2.00mm_Horizontal' does not match copy in library 'Connector_JST'
+    Local override; warning
+    @(160.5000 mm, 106.0000 mm): Footprint J2
 
 ** Found 0 unconnected pads **
 
 ** Found 0 Footprint errors **
+
+** Ignored checks **
+    - Footprint has no courtyard defined
+    - Track endpoint not centered on via
+    - Tuning profile track geometries
+    - Footprint doesn't match symbol's footprint filters
+    - PTH inside courtyard
+    - NPTH inside courtyard
+    - Footprint component type doesn't match footprint pads
 
 ** End of Report **

@@ -37,7 +37,7 @@ $KC pcb export gerbers -l F.Cu,B.Cu,F.Mask,B.Mask,F.Silkscreen,B.Silkscreen,F.Pa
 $KC pcb export drill -o fab/gerber/ bite_sensor.kicad_pcb >/dev/null 2>&1
 (cd fab/gerber && zip -q ../bite_sensor_gerbers.zip *)
 $KC pcb export pos --side front --format csv --units mm -o fab/bite_sensor-pos.csv bite_sensor.kicad_pcb >/dev/null 2>&1
-$KC sch export bom -o fab/bite_sensor-bom.csv --fields 'Reference,Value,Footprint,${QUANTITY}' --group-by 'Value,Footprint' bite_sensor.kicad_sch >/dev/null 2>&1
+$KC sch export bom -o fab/bite_sensor-bom.csv --fields 'Reference,Value,Footprint,${QUANTITY},MPN,LCSC,Rating' --group-by 'Value,Footprint,MPN' bite_sensor.kicad_sch >/dev/null 2>&1
 $KC pcb export pdf --mode-multipage -l F.Cu,B.Cu,F.Silkscreen,F.Fab --cl Edge.Cuts --scale 0 -o docs/bite_sensor_pcb_layers.pdf bite_sensor.kicad_pcb >/dev/null 2>&1
 $KC pcb render -o docs/bite_sensor_3d_top.png -w 1600 -h 700 --side top --zoom 1.8 --quality high --background opaque bite_sensor.kicad_pcb >/dev/null 2>&1
 $KC pcb render -o docs/bite_sensor_3d_bottom.png -w 1600 -h 700 --side bottom --zoom 1.8 --quality high --background opaque bite_sensor.kicad_pcb >/dev/null 2>&1

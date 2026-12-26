@@ -118,6 +118,38 @@ def get_symdef(lib_id):
     return flatten(lib, name)
 
 
+# ------------------------------------------------------------------ exact parts: ref -> (MPN, LCSC number, rating)
+BOM = {}
+for _refs, _part in {
+    'C1 C2 C8 C9 C11': ('CC0603KRX7R9BB104', 'C14663', '50V X7R'),
+    'C15': ('CL05B104KO5NNNC', 'C1525', '16V X7R'),
+    'C3 C4 C10': ('CL21A106KAYNNNE', 'C15850', '25V X5R'),
+    'C5 C6': ('CL21A226MAQNNNE', 'C45783', '25V X5R'),
+    'C7': ('CL31A107MQHNNNE', 'C15008', '6.3V X5R'),
+    'C12': ('CL10A105KB8NNNC', 'C15849', '50V X5R'),
+    'C13 C14': ('CL21A475KAQNNNE', 'C1779', '25V X5R'),
+    'R1 R2': ('0603WAF4701T5E', 'C23162', '1%'), 'R3': ('0603WAF1002T5E', 'C25804', '1%'),
+    'R4': ('0603WAF6800T5E', 'C23228', '1%'), 'R5 R6 R13': ('0603WAF1000T5E', 'C22775', '1%'),
+    'R7 R8 R9': ('0603WAF1003T5E', 'C25803', '1%'), 'R14': ('0603WAF1001T5E', 'C21190', '1%'),
+    'R15': ('0603WAF1101T5E', 'C22764', '1%'), 'R16': ('0603WAF1801T5E', 'C4177', '1%'),
+    'R17': ('0603WAF1501T5E', 'C22843', '1%'), 'R18': ('0603WAF5602T5E', 'C23206', '1%'),
+    'R19': ('0402WGF1000TCE', 'C25076', '1%'),
+    'F1': ('1206L110THYR', 'C126818', '1.1A hold, 8V'), 'L1': ('SRN4018-2R2M', 'C913207', '2.9A'),
+    'VD1': ('SMF5.0A', 'C193402', '5V 200W'), 'VD2': ('1N4148W', 'C81598', '75V 150mA'),
+    'Q1': ('AO3401A', 'C15127', '30V'), 'Q2': ('AO3400A', 'C20917', '30V'),
+    'U3': ('TPS63001DRCR', 'C28060', ''), 'U4': ('LSM6DSOTR', 'C2655100', ''),
+    'U5': ('Seeed 113991114', '', ''), 'U6': ('BQ24074RGTR', 'C54313', ''), 'U7': ('DW01A', 'C351410', ''),
+    # TSSOP-8 only: "FS8205A" in shops is mostly SOT-23-6, another pinout. Pins 1/8 D, 2/3 S1, 4 G1, 5 G2, 6/7 S2.
+    'U8': ('8205A (HXY MOSFET, TSSOP-8)', 'C5148694', '20V 6A'),
+    'BZ1': ('CMT-8504-100-SMT-TR', 'C22359707', '4 kHz'),
+    'SW2': ('TL3342F160QG', 'C2886898', '1.6N; same body: TL3342F260QG C2886894, 2.6N'),
+    'LED1': ('KT-0603R', 'C2286', ''), 'LED2': ('19-217/GHC-YR1S2/6T', 'C2986059', ''),
+    'LED3': ('XL-1608UOC-06', 'C965800', ''), 'J2': ('B4B-PH-SM4-TB(LF)(SN)', 'C160354', ''),
+}.items():
+    for _r in _refs.split():
+        BOM[_r] = _part
+
+
 # ------------------------------------------------------------------ schematic model
 items = []
 lib_symbols = {}
@@ -189,6 +221,9 @@ class Part:
             if (key == 'Reference' and hide_ref) or (key == 'Value' and hide_val):
                 e = eff(hide=True)
             inst.append(['property', Q(key), Q(text), ['at', round(X + px, 4), round(Y - py, 4), ang], e])
+        for key, text in zip(('MPN', 'LCSC', 'Rating'), BOM.get(ref, ())):
+            if text:
+                inst.append(['property', Q(key), Q(text), ['at', X, Y, 0], eff(hide=True)])
         for num in self.pins:
             inst.append(['pin', Q(num), ['uuid', uid()]])
         inst.append(['instances', ['project', Q(PROJ), ['path', Q('/' + ROOT), ['reference', Q(ref)], ['unit', 1]]]])
@@ -338,7 +373,7 @@ text(6, 41.8, 'R15: Iзар = 890/R15 ≈ 0.8 А.  R16: Iвх = 1610/R16 ≈ 0.9
               'Под U6 — 5 переходных отверстий к полигону GND на нижней стороне (отвод тепла).', 1.2)
 
 # =================================================================== BLOCK 2: battery + protection
-frame(5, 47, 58, 78, '2. Аккумулятор 18650 и защита (DW01A + FS8205A)')
+frame(5, 47, 58, 78, '2. Аккумулятор 18650 и защита (DW01A + 8205A)')
 J2 = Part('Connector_Generic:Conn_01x04', 'J2', 'JST-PH 4P', 12, 57,
           fp='Connector_JST:JST_PH_B4B-PH-SM4-TB_1x04-1MP_P2.00mm_Vertical', fields='lib',
           desc='JST-PH 4-pin vertical SMD on the bottom side at the cap end: 18650 cell + NTC cable (PHR-4)')
@@ -364,7 +399,7 @@ for fx, net in ((47, 'DW_VCC'), (53, 'B_MINUS')):
     power('PWR_FLAG', mm(fx), mm(51))
     wire((mm(fx), mm(51)), (mm(fx), mm(52)))
     label(mm(fx), mm(52), net, (1, 0))
-U8 = Part('bs:FS8205A', 'U8', 'FS8205A', 26, 70, fp='Package_SO:TSSOP-8_4.4x3mm_P0.65mm')
+U8 = Part('bs:FS8205A', 'U8', '8205A TSSOP-8', 26, 70, fp='Package_SO:TSSOP-8_4.4x3mm_P0.65mm')
 lbl(U8.p('2'), 'B_MINUS')
 lbl(U8.p('4'), 'DW_OD')
 sx, sy = U8.p('6')[:2]
