@@ -8,8 +8,8 @@ from sexp import parse, find, findall
 
 PRJ = sys.argv[1]
 STAGE = sys.argv[2] if len(sys.argv) > 2 else 'place'
-KF = '/Applications/KiCad/KiCad.app/Contents/SharedSupport/footprints'
-KC = '/Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli'
+KF = os.environ.get('KICAD_SHARE', '/Applications/KiCad/KiCad.app/Contents/SharedSupport') + '/footprints'
+KC = os.environ.get('KICAD_CLI', '/Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli')
 PCB = f'{PRJ}/bite_sensor.kicad_pcb'
 mm = pcbnew.FromMM
 
@@ -123,6 +123,7 @@ PLACE = {
     # buck-boost (EN = SYS, no power switch)
     'U3': (128.4, 111.5, 0), 'L1': (123.4, 111.5, 90), 'C5': (125.2, 107.6, 0), 'C6': (128.8, 107.6, 0),
     'C4': (126.0, 115.4, 0),
+    'C15': (131.0, 111.48, 90), 'R19': (131.96, 112.2, 90),    # VINA filter, 0402: right beside pins 8 and 9
     # top UI at the closed right end: button under the O-ring pusher, LEDs beside it, buzzer
     'SW2': (166.0, 112.0, 90), 'LED1': (166.0, 105.5, 90), 'LED2': (166.0, 118.5, 90),
     'R4': (162.6, 105.6, 90), 'R5': (162.6, 118.4, 90),
@@ -138,9 +139,52 @@ PLACE = {
     'R13': (146.8, 116.6, 90), 'R14': (148.6, 116.6, 90), 'C11': (150.4, 116.6, 90),
     # charger (right end)
     'U6': (155.6, 118.2, 0), 'C12': (157.6, 114.6, 0), 'C13': (152.2, 114.8, 90), 'C14': (151.4, 120.4, 90),
-    'R15': (155.0, 122.8, 0), 'R16': (158.2, 122.8, 0), 'LED3': (159.8, 118.8, 90), 'R17': (160.4, 115.0, 90),
+    'R15': (155.0, 122.8, 0), 'R16': (158.2, 122.8, 0), 'R18': (154.7, 114.4, 90), 'LED3': (159.8, 118.8, 90), 'R17': (160.4, 115.0, 90),
     'F1': (165.0, 102.0, 0), 'VD1': (164.6, 121.9, 0),
 }
+
+
+def add_gnd_via(board, gnd, x, y, size, drill):
+    v = pcbnew.PCB_VIA(board)
+    v.SetPosition(pcbnew.VECTOR2I(int(x), int(y)))
+    v.SetWidth(mm(size))
+    v.SetDrill(mm(drill))
+    v.SetNet(gnd)
+    v.SetLocked(True)
+    board.Add(v)
+
+
+def reuse_tracks(old, board, nets):
+    """Keep the routing of the existing board; whatever now collides is left to the router (--reroute starts clean)."""
+    kept, dropped = 0, []
+    fixed = [p for f in board.GetFootprints() for p in f.Pads()] + list(board.GetTracks())
+    for t in old.GetTracks():
+        is_via = t.GetClass() == 'PCB_VIA'
+        if is_via and any(v.GetClass() == 'PCB_VIA' and v.GetPosition() == t.GetPosition() for v in board.GetTracks()):
+            continue
+        net = t.GetNetname()
+        layers = (pcbnew.F_Cu, pcbnew.B_Cu) if is_via else (t.GetLayer(),)
+        hit = net not in nets or any(
+            t.GetEffectiveShape(la).Collide(o.GetEffectiveShape(la), mm(0.15))
+            for la in layers for o in fixed if o.GetNetname() != net and o.IsOnLayer(la))
+        if hit:
+            dropped.append(net)
+            continue
+        if is_via:
+            n = pcbnew.PCB_VIA(board)
+            n.SetPosition(t.GetPosition())
+            n.SetDrill(t.GetDrillValue())
+            n.SetWidth(t.GetWidth(pcbnew.F_Cu))
+        else:
+            n = pcbnew.PCB_TRACK(board)
+            n.SetStart(t.GetStart())
+            n.SetEnd(t.GetEnd())
+            n.SetWidth(t.GetWidth())
+            n.SetLayer(t.GetLayer())
+        n.SetNet(nets[net])
+        board.Add(n)
+        kept += 1
+    print('reused tracks:', kept, 'dropped:', sorted(dropped))
 
 
 def load_fp(fpid):
@@ -157,6 +201,7 @@ def build():
     write_footprints()
     syms = read_schematic()
     pinnet = read_netlist()
+    old = pcbnew.LoadBoard(PCB) if os.path.exists(PCB) and '--reroute' not in sys.argv else None
     board = pcbnew.NewBoard(PCB)
     ds = board.GetDesignSettings()
     dnc = ds.m_NetSettings.GetDefaultNetclass()
@@ -210,18 +255,14 @@ def build():
     if missing:
         print('NOT PLACED:', missing)
     gnd = nets['GND']
-    # thermal vias under U3 exposed pad
-    u3 = board.FindFootprintByReference('U3')
-    c = u3.GetPosition()
-    for dx in (-0.35, 0.35):
-        for dy in (-0.6, 0.6):
-            v = pcbnew.PCB_VIA(board)
-            v.SetPosition(pcbnew.VECTOR2I(c.x + mm(dx), c.y + mm(dy)))
-            v.SetWidth(mm(0.5))
-            v.SetDrill(mm(0.25))
-            v.SetNet(gnd)
-            v.SetLocked(True)
-            board.Add(v)
+    # thermal vias under the exposed pads: U3 (buck-boost) and U6 (charger, ~1 W while charging)
+    for ref, spots in (('U3', [(dx, dy) for dx in (-0.35, 0.35) for dy in (-0.6, 0.6)]),
+                       ('U6', [(0, 0)] + [(dx, dy) for dx in (-0.5, 0.5) for dy in (-0.5, 0.5)])):
+        c = board.FindFootprintByReference(ref).GetPosition()
+        for dx, dy in spots:
+            add_gnd_via(board, gnd, c.x + mm(dx), c.y + mm(dy), 0.5, 0.25)
+    if old:
+        reuse_tracks(old, board, nets)
     edge = pcbnew.PCB_SHAPE(board)
     edge.SetShape(pcbnew.SHAPE_T_RECT)
     edge.SetStart(V(BX, BY))
@@ -230,7 +271,7 @@ def build():
     edge.SetWidth(mm(0.1))
     board.Add(edge)
     t = pcbnew.PCB_TEXT(board)
-    t.SetText('BITE SENSOR v4.1')
+    t.SetText('BITE SENSOR v4.2')
     t.SetPosition(V(BX + 50, BY + 12))
     t.SetLayer(pcbnew.B_SilkS)
     t.SetMirrored(True)
@@ -280,15 +321,76 @@ def export_dsn():
     print('classes patched')
 
 
+# Main current paths are widened after routing wherever the neighbours leave room (mm).
+WIDEN = {'/VBUS_IN': 1.2, '/VBUS_5V': 1.0, '/BT_P': 1.2, '/VBAT': 1.0, '/SYS': 1.0, '/B_MINUS': 1.0, '/3V3_SYS': 0.6}
+CLEAR = 0.16        # copper clearance kept while widening (rule: 0.15)
+EDGE = 0.3          # copper to board edge (rule: 0.25)
+
+
+def widen_power(board):
+    copper = [p for f in board.GetFootprints() for p in f.Pads()] + list(board.GetTracks())
+    before, after = {}, {}
+    for t in board.GetTracks():
+        net = t.GetNetname()
+        if t.GetClass() != 'PCB_TRACK' or net not in WIDEN:
+            continue
+        layer, old = t.GetLayer(), t.GetWidth()
+        others = [o for o in copper if o.GetNetname() != net and (o.IsOnLayer(layer) or o.HasHole())]
+        width = old
+        for w in range(int(WIDEN[net] * 20), 0, -1):     # 0.05 mm steps
+            if mm(w * 0.05) <= old:
+                break
+            t.SetWidth(mm(w * 0.05))
+            half = mm(w * 0.05) / 2 + mm(EDGE)
+            inside = all(mm(BX) + half <= p.x <= mm(BX + BW) - half and mm(BY) + half <= p.y <= mm(BY + BH) - half
+                         for p in (t.GetStart(), t.GetEnd()))
+            shape = t.GetEffectiveShape(layer)
+            if inside and not any(
+                    (o.IsOnLayer(layer) and shape.Collide(o.GetEffectiveShape(layer), mm(CLEAR))) or
+                    (o.HasHole() and shape.Collide(o.GetEffectiveHoleShape(), mm(0.26))) for o in others):
+                width = mm(w * 0.05)
+                break
+        t.SetWidth(width)
+        length = pcbnew.ToMM(t.GetLength())
+        before.setdefault(net, []).append((length, pcbnew.ToMM(old)))
+        after.setdefault(net, []).append((length, pcbnew.ToMM(width)))
+    for net in sorted(after):
+        # resistance of all segments in series, 35 um copper: 0.49 mOhm per square
+        r = [sum(l / w for l, w in x[net]) * 0.49 for x in (before, after)]
+        print(f'widen {net}: {sum(l for l, _ in after[net]):.0f} mm, {r[0]:.0f} -> {r[1]:.0f} mOhm')
+
+
+def stitch_gnd(board, gnd):
+    """GND vias on a 2 mm grid where both pours are solid: spreads the charger heat to both sides."""
+    zones = {z.GetLayer(): z for z in board.Zones()}
+    near = [pcbnew.VECTOR2I(int(mm(0.55) * a), int(mm(0.55) * b)) for a in (-1, 0, 1) for b in (-1, 0, 1)]
+    pads = [p for f in board.GetFootprints() for p in f.Pads()]
+    spots = []
+    for i in range(1, int(BW / 2)):
+        for j in range(1, int(BH / 2)):
+            c = V(BX + 2 * i, BY + 2 * j)
+            if not all(zones[la].HitTestFilledArea(la, c + d) for la in zones for d in near):
+                continue
+            if any(p.HitTest(c + d) for p in pads for d in near):      # never in a solder pad
+                continue
+            if any(t.GetClass() == 'PCB_VIA' and (t.GetPosition() - c).EuclideanNorm() < mm(1.0) for t in board.GetTracks()):
+                continue
+            spots.append(c)
+    for c in spots:
+        add_gnd_via(board, gnd, c.x, c.y, 0.6, 0.3)
+    print('stitching vias:', len(spots))
+
+
 def import_ses():
     board = pcbnew.LoadBoard(PCB)
     ses = f'{PRJ}/_route/bite_sensor.ses'
-    ok = pcbnew.ImportSpecctraSES(board, ses)
+    ok = pcbnew.ImportSpecctraSES(board, ses) if os.path.exists(ses) else 'skipped (no .ses)'
     print('ses import', ok, 'tracks:', len(board.GetTracks()))
     gnd = board.FindNet('GND')
     for t in board.GetTracks():
         if t.GetClass() == 'PCB_TRACK' and t.GetWidth() < mm(0.15):
             t.SetWidth(mm(0.15))
+    widen_power(board)
     for ref in ('U5', 'J1', 'J2'):
         board.FindFootprintByReference(ref).SetLocalZoneConnection(pcbnew.ZONE_CONNECTION_THERMAL)
     for layer in (pcbnew.F_Cu, pcbnew.B_Cu):
@@ -304,6 +406,8 @@ def import_ses():
         for (x, y) in ((BX + 0.5, BY + 0.5), (BX + BW - 0.5, BY + 0.5), (BX + BW - 0.5, BY + BH - 0.5), (BX + 0.5, BY + BH - 0.5)):
             ol.Append(mm(x), mm(y))
         board.Add(z)
+    pcbnew.ZONE_FILLER(board).Fill(board.Zones())
+    stitch_gnd(board, gnd)
     pcbnew.ZONE_FILLER(board).Fill(board.Zones())
     pcbnew.SaveBoard(PCB, board)
     print('zones filled, saved')

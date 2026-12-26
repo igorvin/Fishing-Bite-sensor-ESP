@@ -178,10 +178,31 @@ int main(){
   CHECK(b.update(true,1000)==ButtonEvent::None&&b.update(true,1050)==ButtonEvent::None);
   CHECK(b.update(false,1400)==ButtonEvent::None&&b.update(false,1450)==ButtonEvent::ShortPress);
   CHECK(b.update(true,2000)==ButtonEvent::None&&b.update(true,2050)==ButtonEvent::None&&b.update(true,3549)==ButtonEvent::None);
-  CHECK(b.update(true,3550)==ButtonEvent::LongPress&&b.update(true,9000)==ButtonEvent::None);
-  CHECK(b.update(false,9100)==ButtonEvent::None&&b.update(false,9150)==ButtonEvent::None);// release after long is silent
+  CHECK(b.update(true,3550)==ButtonEvent::LongPress&&b.update(true,5000)==ButtonEvent::None);
+  CHECK(b.update(false,5100)==ButtonEvent::None&&b.update(false,5150)==ButtonEvent::None);// release after long is silent
   Button held;held.begin(true,0);CHECK(held.update(true,5000)==ButtonEvent::None&&held.update(false,5100)==ButtonEvent::None&&held.update(false,5150)==ButtonEvent::None);
   Button wrap;uint32_t t=0xffffff00u;wrap.begin(false,t);wrap.update(true,t);wrap.update(true,t+50);CHECK(wrap.update(true,t+1549)==ButtonEvent::None&&wrap.update(true,t+1550)==ButtonEvent::LongPress);
+ });
+ TEST("low-battery-sleep-needs-three-valid-readings",{
+  LowBatteryGuard g;CHECK(!g.update(true,3.29f)&&!g.update(true,3.2f)&&g.update(true,3.2f));
+  LowBatteryGuard sag;CHECK(!sag.update(true,3.1f)&&!sag.update(true,3.1f)&&!sag.update(true,3.5f)&&!sag.update(true,3.1f));
+  LowBatteryGuard absent;for(int i=0;i<10;++i)CHECK(!absent.update(batteryPercent(0.1f)>=0,0.1f));// no battery: never sleeps
+  LowBatteryGuard edge;for(int i=0;i<10;++i)CHECK(!edge.update(true,3.30f));
+ });
+ TEST("button-sleep-after-release",{
+  Button b;b.begin(false,0);b.update(true,1000);b.update(true,1050);
+  CHECK(b.update(true,2550)==ButtonEvent::LongPress&&b.update(true,5049)==ButtonEvent::None);
+  CHECK(b.update(true,5050)==ButtonEvent::SleepCue&&b.update(true,20000)==ButtonEvent::None);// never sleeps while held
+  CHECK(b.update(false,20010)==ButtonEvent::None&&b.update(false,20060)==ButtonEvent::Sleep&&b.update(false,20200)==ButtonEvent::None);
+  Button wake;wake.begin(true,0);// the wake press itself, however long, is not a sleep request
+  CHECK(wake.update(true,9000)==ButtonEvent::None&&wake.update(false,9100)==ButtonEvent::None&&wake.update(false,9150)==ButtonEvent::None);
+  wake.update(true,10000);wake.update(true,10050);CHECK(wake.update(false,10200)==ButtonEvent::None&&wake.update(false,10250)==ButtonEvent::ShortPress);
+ });
+ TEST("wake-needs-one-second-hold",{
+  WakeConfirm w;w.begin(100);CHECK(w.update(true,1099)==WakeResult::Waiting&&w.update(true,1100)==WakeResult::Confirmed);
+  w.begin(0);CHECK(w.update(true,300)==WakeResult::Waiting&&w.update(false,310)==WakeResult::Waiting&&w.update(false,360)==WakeResult::Rejected);
+  w.begin(0);w.update(false,10);CHECK(w.update(true,40)==WakeResult::Waiting&&w.update(true,1000)==WakeResult::Confirmed);// contact bounce
+  uint32_t t=0xffffff00u;w.begin(t);CHECK(w.update(true,t+999)==WakeResult::Waiting&&w.update(true,t+1000)==WakeResult::Confirmed);
  });
  TEST("mac-screen-30s-alert-priority-and-close",{
   Model m;m.begin(0);for(uint32_t t=0;t<=9000;t+=1000)m.tick(t);CHECK(m.power(9000)==Power::On);m.tick(21000);CHECK(m.power(21000)==Power::Off);

@@ -2,6 +2,12 @@
 #include <WiFi.h>
 #include <esp_now.h>
 #include <esp_wifi.h>
+#include <esp_sleep.h>
+#include <driver/gpio.h>
+#include <soc/soc_caps.h>
+#if SOC_RTCIO_INPUT_OUTPUT_SUPPORTED
+#include <driver/rtc_io.h>
+#endif
 #include <Wire.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_SH110X.h>
@@ -11,7 +17,8 @@
 #include <new>
 
 // Existing hub wiring plus one button on D3 to GND (internal pull-up, added 2026-11-23):
-// short press = status screen / close a screen, hold 1.5 s = hub MAC for 30 s.
+// short press = status screen / close a screen, hold 1.5 s = hub MAC for 30 s,
+// hold 4 s and release = deep sleep (PCB rev B has no power switch), hold 1 s = wake.
 #if defined(HUB_BOARD_S3_ZERO)
 // Waveshare ESP32-S3-Zero (env s3_zero), added 2026-11-24. Raw GPIO numbers: that board's
 // Arduino variant names D/A pins differently from XIAO. Same layout idea as the sensor's
@@ -19,15 +26,25 @@
 // No on-board charger: battery through a charge/protection module, divider to GPIO7.
 constexpr int LedPin=8,MotorPin=9,BatteryPin=7,ButtonPin=6,SdaPin=4,SclPin=5;
 constexpr const char* PinNames="LED GPIO8, motor GPIO9, button GPIO6, battery GPIO7, OLED SDA/SCL GPIO4/5";
+constexpr bool SleepOnLowBattery=false;
+#elif defined(HUB_BOARD_REV_B)
+// Hub PCB rev B (env hub_rev_b, XIAO ESP32-C3): no LED; the battery divider sits on D1 (GPIO3)
+// because A0 is GPIO2, a strapping pin. The divider is always fitted, so a flat cell is
+// recognised reliably and the hub goes to deep sleep by itself.
+constexpr int LedPin=-1,MotorPin=D2,BatteryPin=D1,ButtonPin=D3,SdaPin=D4,SclPin=D5;
+constexpr const char* PinNames="motor D2, button D3, battery D1, OLED SDA/SCL D4/D5 (PCB rev B)";
+constexpr bool SleepOnLowBattery=true;
 #else
 constexpr int LedPin=D1,MotorPin=D2,BatteryPin=A0,ButtonPin=D3,SdaPin=D4,SclPin=D5;
 constexpr const char* PinNames="LED D1, motor D2, button D3, battery A0, OLED SDA/SCL D4/D5";
+constexpr bool SleepOnLowBattery=false; // a bench hub may have no divider: A0 would float
 #endif
 constexpr uint8_t RadioChannel=1; // Existing sensor softAP defaults to channel 1; verify on the physical pair.
 hub::DriverSession<Adafruit_SH1106G> oled;
 hub::Model model;
 hub::Motor motor;
 hub::Button button;
+hub::LowBatteryGuard lowBattery;bool lowBatterySleep=false;
 struct Incoming {bool control=false;hub::Event event{};startup::Message message{};};
 hub::Ring<Incoming,hub::RxDepth> inbox;
 startup::Discovery discovery;bool discoveryStarted=false;uint32_t controlReceived=0,controlSent=0;
@@ -73,6 +90,33 @@ void beginRadio(uint32_t now){
  if(!discoveryStarted){discovery.begin(esp_random(),now);discoveryStarted=true;}
  Serial.print("Hub MAC: ");Serial.println(hubMac);
 }
+// Deep sleep replaces the power switch. Only an RTC-capable button pin may be used: on
+// XIAO C6 D3 is GPIO21, which cannot wake the chip, so sleep is refused there.
+bool armWake(){
+ esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
+ gpio_num_t pin=gpio_num_t(ButtonPin);
+#if CONFIG_IDF_TARGET_ESP32C3
+ if(ButtonPin>5)return false;
+ gpio_pullup_en(pin);gpio_pulldown_dis(pin);
+ return esp_deep_sleep_enable_gpio_wakeup(1ULL<<ButtonPin,ESP_GPIO_WAKEUP_GPIO_LOW)==ESP_OK;
+#elif CONFIG_IDF_TARGET_ESP32S3
+ if(ButtonPin>21||esp_sleep_enable_ext0_wakeup(pin,0)!=ESP_OK)return false;
+ rtc_gpio_pullup_en(pin);rtc_gpio_pulldown_dis(pin);return true;
+#else
+ (void)pin;return false;
+#endif
+}
+void setLed(bool on){if(LedPin>=0)digitalWrite(LedPin,on?HIGH:LOW);}
+// Caller guarantees the button is released. No alerts are received while asleep.
+void enterSleep(){
+ if(!armWake()){Serial.println("HUB error: this board cannot wake from its button pin; staying awake");return;}
+ digitalWrite(MotorPin,LOW);setLed(false);
+ if(oledReady)oled->oled_command(SH110X_DISPLAYOFF);
+ if(radioReady){esp_now_deinit();radioReady=false;}
+ WiFi.mode(WIFI_OFF);
+ Serial.println("HUB sleep; hold the button 1 s to wake");Serial.flush();delay(30);
+ esp_deep_sleep_start();
+}
 bool probe(uint8_t address){Wire.beginTransmission(address);return Wire.endTransmission()==0;}
 void beginOled(uint32_t now){
  if(oledReady||(oledAttempted&&hub::elapsed(now,oledAttemptAt)<10000))return;
@@ -89,10 +133,14 @@ void readBattery(){
  // Existing 100k/100k divider. Unknown without a valid single-cell voltage;
  // this does not prove a battery is attached or establish remaining runtime.
  hubVoltage=float(sum)/16.f*.002f;hubBattery=hub::batteryPercent(hubVoltage);
+ if(SleepOnLowBattery&&!lowBatterySleep&&lowBattery.update(hubBattery>=0,hubVoltage)){
+  lowBatterySleep=true;motor.start(3,millis());
+  Serial.printf("HUB battery %.2f V: going to deep sleep, charge the hub\n",hubVoltage);
+ }
 }
 // The boot "Hub MAC" line is usually lost: native USB re-enumerates after reset, so
 // the monitor reconnects too late. help/status/mac repeat it on demand.
-void printHelp(){Serial.printf("Hub MAC: %s\nCommands: summary, list, history, service, mac, motor, status, help. Button: short press = status screen, hold 1.5 s = MAC for 30 s. Pins: %s.\n",hubMac[0]?hubMac:"unknown",PinNames);}
+void printHelp(){Serial.printf("Hub MAC: %s\nCommands: summary, list, history, service, mac, motor, status, sleep, help. Button: short press = status screen, hold 1.5 s = MAC for 30 s, hold 4 s = sleep, hold 1 s = wake. Pins: %s.\n",hubMac[0]?hubMac:"unknown",PinNames);}
 void serialCommands(uint32_t now){
  unsigned consumed=0;
  while(Serial.available()&&consumed++<48){char c=char(Serial.read());
@@ -100,6 +148,7 @@ void serialCommands(uint32_t now){
    command[commandLength]=0;
    if(!std::strcmp(command,"summary"))model.select(hub::Screen::Summary,0,now);
    else if(!std::strcmp(command,"motor"))Serial.println(motor.start(1,now)?"HUB motor test: 300 ms pulse on the motor pin":"HUB motor busy; try again");
+   else if(!std::strcmp(command,"sleep")){if(digitalRead(ButtonPin)==LOW)Serial.println("HUB error: release the button first");else enterSleep();}
    else if(!std::strcmp(command,"mac")){Serial.printf("Hub MAC: %s\n",hubMac[0]?hubMac:"unknown");model.select(hub::Screen::Mac,0,now);}
    else if(!std::strcmp(command,"status")){Serial.printf("HUB status mac=%s radio=%u oled=%u rods=%u history=%u control_rx=%lu control_tx=%lu screen=%s\n",hubMac[0]?hubMac:"unknown",radioReady,oledReady,unsigned(model.rodCount()),unsigned(model.historyCount()),(unsigned long)controlReceived,(unsigned long)controlSent,model.power(now)==hub::Power::Off?"OFF":"ON");}
    else if(!std::strcmp(command,"list")||!std::strncmp(command,"list ",5)){
@@ -138,7 +187,14 @@ void updateOled(uint32_t now){
  lastFrame=frame;frameValid=true;
 }
 void setup(){
- pinMode(LedPin,OUTPUT);pinMode(MotorPin,OUTPUT);digitalWrite(MotorPin,LOW);pinMode(ButtonPin,INPUT_PULLUP);
+ if(LedPin>=0)pinMode(LedPin,OUTPUT);pinMode(MotorPin,OUTPUT);digitalWrite(MotorPin,LOW);pinMode(ButtonPin,INPUT_PULLUP);
+ auto cause=esp_sleep_get_wakeup_cause();
+ if(cause==ESP_SLEEP_WAKEUP_GPIO||cause==ESP_SLEEP_WAKEUP_EXT0){
+  // Before radio and OLED: a short touch goes straight back to sleep.
+  hub::WakeConfirm confirm;confirm.begin(millis());hub::WakeResult r;
+  while((r=confirm.update(digitalRead(ButtonPin)==LOW,millis()))==hub::WakeResult::Waiting)delay(5);
+  if(r==hub::WakeResult::Rejected&&armWake())esp_deep_sleep_start();
+ }
  pinMode(BatteryPin,INPUT);analogReadResolution(12);analogSetPinAttenuation(BatteryPin,ADC_11db);
  Serial.begin(115200);setCpuFrequencyMhz(80);
  uint32_t now=millis();model.begin(now);
@@ -154,6 +210,8 @@ void loop(){
  switch(button.update(digitalRead(ButtonPin)==LOW,now)){
   case hub::ButtonEvent::LongPress:Serial.printf("HUB button: MAC %s shown for 30 s\n",hubMac[0]?hubMac:"unknown");model.select(hub::Screen::Mac,0,now);break;
   case hub::ButtonEvent::ShortPress:if(model.manual())model.close(now);else model.select(hub::Screen::Summary,0,now);break;
+  case hub::ButtonEvent::SleepCue:motor.start(1,now);Serial.println("HUB button: release to sleep");break;
+  case hub::ButtonEvent::Sleep:enterSleep();break;
   default:break;
  }
  // Drain a bounded burst and choose one highest-priority motor request.
@@ -175,15 +233,19 @@ void loop(){
  // Otherwise a failed bus could delay switching the motor off.
  if(!motor.busy()){
   beginRadio(now);beginOled(now);
-  if(batteryRequested||(model.power(now)!=hub::Power::Off&&hub::elapsed(now,lastBatteryAt)>=5000)){readBattery();lastBatteryAt=now;}
+  // With the screen off only the low-battery guard samples, once a minute.
+  const bool screenOn=model.power(now)!=hub::Power::Off;
+  if(batteryRequested||((screenOn||SleepOnLowBattery)&&hub::elapsed(now,lastBatteryAt)>=(screenOn?5000u:60000u))){readBattery();lastBatteryAt=now;}
   if(discovery.due(now)){const uint8_t broadcast[6]={255,255,255,255,255,255};sendControl(broadcast,discovery.take());}
   updateOled(now);
+  // The warning vibration has ended; a held button would wake the chip at once, so wait for release.
+  if(lowBatterySleep&&!motor.busy()&&digitalRead(ButtonPin)!=LOW)enterSleep();
  }
  // Paint a newly awakened alert before energising the motor. No I2C transfer
  // can then stretch an already running motor pulse.
  if(motorRequest)motor.start(motorRequest,millis());
  digitalWrite(MotorPin,motor.tick(millis())?HIGH:LOW);
  bool sleeping=model.power(now)==hub::Power::Off;
- digitalWrite(LedPin,!sleeping?HIGH:LOW);
+ setLed(!sleeping);
  delay(1);
 }

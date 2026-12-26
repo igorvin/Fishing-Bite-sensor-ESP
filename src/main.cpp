@@ -108,7 +108,7 @@ void applyOutputs(uint32_t now){
 }
 void initOutputs(){
     // Separate frequencies/resolutions force separate timers in the pinned core.
-    bool a=ledcAttachChannel(board::buzzer,3000,10,0);
+    bool a=ledcAttachChannel(board::buzzer,board::buzzerHz,10,0);
     bool b=ledcAttachChannel(board::green,1000,8,1);
     bool c=ledcAttachChannel(board::red,1000,8,2);
     pwmOK=a&&b&&c;ledcWriteChannel(0,0);ledcWriteChannel(1,0);ledcWriteChannel(2,0);
@@ -382,7 +382,7 @@ void setup(){
     esp_task_wdt_config_t wc={.timeout_ms=30000,.idle_core_mask=0,.trigger_panic=true};
     if(esp_task_wdt_reconfigure(&wc)==ESP_ERR_INVALID_STATE)esp_task_wdt_init(&wc);
     esp_task_wdt_add(nullptr);
-    Serial.printf("Bite sensor %s: XIAO, checked LSM6DS3, dynamic/legacy, wake=%s, no field guarantee\n",board::name,wakeName);
+    Serial.printf("Bite sensor %s: XIAO, imu=%s, dynamic/legacy, wake=%s, no field guarantee\n",board::name,bite::imuName(imu.model()),wakeName);
 }
 void loop(){
     esp_task_wdt_reset();sett.tick();uint32_t now=millis();
